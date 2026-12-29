@@ -1,5 +1,6 @@
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils.user import get_system_managers
 
 from block_administrator.auth import validate_login
 from block_administrator.validations import validate_system_settings
@@ -7,37 +8,26 @@ from block_administrator.validations import validate_system_settings
 
 class TestBlockAdministrator(IntegrationTestCase):
     def setUp(self):
-        self.created_users = []
         super().setUp()
+        # Start with no other System Manager, whatever users the site has.
+        for user_name in get_system_managers(only_name=True):
+            frappe.db.set_value("User", user_name, "enabled", 0)
 
     def tearDown(self):
-        frappe.db.set_single_value("System Settings", "block_administrator_login", 0)
-        for email in self.created_users:
-            if frappe.db.exists("User", email):
-                frappe.delete_doc("User", email, force=True)
-        frappe.db.commit()
+        frappe.db.rollback()
+        frappe.clear_cache()
         super().tearDown()
 
-    def make_user(self, email, roles, enabled=True):
-        if frappe.db.exists("User", email):
-            frappe.delete_doc("User", email, force=True)
-            frappe.db.commit()
-
-        user = frappe.get_doc(
+    def make_user(self, email, roles):
+        frappe.get_doc(
             {
                 "doctype": "User",
                 "email": email,
                 "first_name": email.split("@")[0].replace(".", " ").title(),
                 "send_welcome_email": 0,
-                "user_type": "System User",
-                "enabled": enabled,
                 "roles": [{"role": role} for role in roles],
             }
-        )
-        user.insert(ignore_permissions=True)
-        self.created_users.append(email)
-        frappe.db.commit()
-        return email
+        ).insert(ignore_permissions=True)
 
     def test_blocks_administrator_login_when_enabled(self):
         frappe.db.set_single_value("System Settings", "block_administrator_login", 1)

@@ -38,7 +38,7 @@ def get_custom_fields():
                 "fieldtype": "Check",
                 "insert_after": insert_after,
                 "default": 0,
-                "description": "When checked, the built-in Administrator account is blocked from logging in with an email and password.",
+                "description": "Stops the built-in Administrator account from starting a new session, by password or any other login method. Sessions that are already open and API keys keep working.",
             },
         ]
     }
@@ -46,3 +46,16 @@ def get_custom_fields():
 
 def after_install():
     create_custom_fields(get_custom_fields())
+
+
+def before_uninstall():
+    """Remove the setting, so it can't stay ticked on a site where nothing enforces it."""
+    for doctype, fields in get_custom_fields().items():
+        for field in fields:
+            frappe.db.delete(
+                "Custom Field", {"dt": doctype, "fieldname": field["fieldname"]}
+            )
+            frappe.db.delete(
+                "Singles", {"doctype": doctype, "field": field["fieldname"]}
+            )
+        frappe.clear_cache(doctype=doctype)

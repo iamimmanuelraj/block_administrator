@@ -1,7 +1,9 @@
 app_name = "block_administrator"
 app_title = "Block Administrator"
 app_publisher = "Immanuel Raj"
-app_description = "App to block login of frappe administrator account when email-pass login method is enabled"
+app_description = (
+    "Block the built-in Administrator account from logging in to your Frappe site"
+)
 app_email = "iamimmanuelraj@gmail.com"
 app_license = "gpl-3.0"
 
@@ -84,10 +86,13 @@ app_license = "gpl-3.0"
 # before_install = "block_administrator.install.before_install"
 after_install = "block_administrator.install.after_install"
 
+# Puts the setting back, and keeps its text current, on every migrate.
+after_migrate = "block_administrator.install.after_install"
+
 # Uninstallation
 # ------------
 
-# before_uninstall = "block_administrator.uninstall.before_uninstall"
+before_uninstall = "block_administrator.install.before_uninstall"
 # after_uninstall = "block_administrator.uninstall.after_uninstall"
 
 # Integration Setup
@@ -139,6 +144,10 @@ after_install = "block_administrator.install.after_install"
 doc_events = {
     "System Settings": {
         "validate": "block_administrator.validations.validate_system_settings",
+    },
+    "User": {
+        "validate": "block_administrator.validations.validate_user",
+        "on_trash": "block_administrator.validations.validate_user_deletion",
     },
 }
 
@@ -228,8 +237,11 @@ doc_events = {
 # Authentication and authorization
 # --------------------------------
 
-# Runs on every login after credentials are verified but before the session is
-# created, so a blocked login fails cleanly without leaving a session behind.
+# Runs at the start of a password login, before the password is checked.
+before_login = "block_administrator.auth.reject_password_login"
+
+# Runs for every login method before the session is created, so a blocked login
+# fails cleanly without leaving a session behind.
 on_login = "block_administrator.auth.validate_login"
 
 # Automatically update python controller files with type annotations for this app.

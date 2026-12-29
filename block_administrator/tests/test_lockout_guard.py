@@ -1,0 +1,122 @@
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils.user import get_system_managers
+
+from block_administrator.install import after_install, before_uninstall
+
+FIRST = "guard.first@example.com"
+SECOND = "guard.second@example.com"
+
+
+class TestLockoutGuard(IntegrationTestCase):
+    """While the block is on, one other enabled System Manager has to remain."""
+
+    def setUp(self):
+        for user_name in get_system_managers(only_name=True):
+            frappe.db.set_value("User", user_name, "enabled", 0)
+        make_system_manager(FIRST)
+        frappe.db.set_single_value("System Settings", "block_administrator_login", 1)
+
+    def tearDown(self):
+        frappe.db.rollback()
+        frappe.clear_cache()
+
+    def test_last_system_manager_cannot_be_disabled(self):
+        user = frappe.get_doc("User", FIRST)
+        user.enabled = 0
+
+        self.assertRaises(frappe.ValidationError, user.save)
+
+    def test_last_system_manager_cannot_lose_the_role(self):
+        user = frappe.get_doc("User", FIRST)
+        user.set("roles", [{"role": "Translator"}])
+
+        self.assertRaises(frappe.ValidationError, user.save)
+
+    def test_last_system_manager_cannot_lose_the_role_through_a_role_profile(self):
+        profile = frappe.get_doc(
+            {
+                "doctype": "Role Profile",
+                "role_profile": "Guard Test Profile",
+                "roles": [{"role": "Translator"}],
+            }
+        ).insert()
+        user = frappe.get_doc("User", FIRST)
+        user.append("role_profiles", {"role_profile": profile.name})
+
+        self.assertRaises(frappe.ValidationError, user.save)
+
+    def test_last_system_manager_cannot_be_deleted(self):
+        self.assertRaises(
+            frappe.ValidationError, frappe.delete_doc, "User", FIRST, force=True
+        )
+
+    def test_one_of_two_system_managers_can_be_disabled(self):
+        make_system_manager(SECOND)
+        user = frappe.get_doc("User", FIRST)
+        user.enabled = 0
+        user.save()
+
+        self.assertEqual(get_system_managers(only_name=True), [SECOND])
+
+    def test_last_system_manager_can_be_edited(self):
+        user = frappe.get_doc("User", FIRST)
+        user.first_name = "Renamed"
+        user.save()
+
+    def test_nothing_is_refused_when_the_block_is_off(self):
+        frappe.db.set_single_value("System Settings", "block_administrator_login", 0)
+        user = frappe.get_doc("User", FIRST)
+        user.enabled = 0
+        user.save()
+
+    def test_other_users_can_be_disabled(self):
+        user = make_user(SECOND, "Translator")
+        user.enabled = 0
+        user.save()
+
+    def test_system_settings_can_be_saved_before_the_setting_exists(self):
+        remove_setting()
+        settings = frappe.get_doc("System Settings")
+        settings.update({"language": "en", "time_zone": "Asia/Kolkata"})
+        settings.save()
+
+    def test_uninstall_removes_the_setting_and_its_value(self):
+        before_uninstall()
+
+        self.assertFalse(
+            frappe.get_meta("System Settings").has_field("block_administrator_login")
+        )
+        self.assertFalse(
+            frappe.db.sql(
+                "select 1 from tabSingles where field='block_administrator_login'"
+            )
+        )
+
+    def test_migrate_puts_a_deleted_setting_back(self):
+        remove_setting()
+        after_install()
+
+        self.assertTrue(
+            frappe.get_meta("System Settings").has_field("block_administrator_login")
+        )
+
+
+def remove_setting():
+    before_uninstall()
+
+
+def make_system_manager(email):
+    return make_user(email, "System Manager")
+
+
+def make_user(email, role):
+    return frappe.get_doc(
+        {
+            "doctype": "User",
+            "email": email,
+            "first_name": email.split("@")[0],
+            "send_welcome_email": 0,
+            "roles": [{"role": role}],
+        }
+    ).insert()
