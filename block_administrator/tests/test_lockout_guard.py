@@ -1,4 +1,5 @@
 import frappe
+from frappe.client import bulk_update
 from frappe.tests import IntegrationTestCase
 from frappe.utils.user import get_system_managers
 
@@ -63,6 +64,49 @@ class TestLockoutGuard(IntegrationTestCase):
                 doc.reload()
                 doc.set("roles", [row])
                 self.assertRaises(frappe.ValidationError, doc.save)
+
+    def test_refused_change_is_undone_when_the_caller_goes_on(self):
+        change = {"doctype": "User", "docname": FIRST, "enabled": 0}
+        result = bulk_update(frappe.as_json([change]))
+
+        self.assertEqual(len(result["failed_docs"]), 1)
+        self.assertEqual(get_system_managers(only_name=True), [FIRST])
+
+    def test_last_role_row_cannot_be_sent_twice(self):
+        # Frappe saves the rows in order, so the second one replaces the role.
+        name = get_role_row(FIRST).name
+        user = frappe.get_doc("User", FIRST)
+        user.set(
+            "roles",
+            [
+                {"name": name, "role": "System Manager"},
+                {"name": name, "role": "Translator"},
+            ],
+        )
+
+        self.assertRaises(frappe.ValidationError, user.save)
+
+    def test_one_document_cannot_take_the_role_rows_of_every_system_manager(self):
+        make_system_manager(SECOND)
+        profile = frappe.get_doc(
+            {"doctype": "Role Profile", "role_profile": "Guard Test Profile"}
+        ).insert()
+        profile.reload()
+        profile.set(
+            "roles",
+            [
+                {"name": get_role_row(user_name).name, "role": "System Manager"}
+                for user_name in (FIRST, SECOND)
+            ],
+        )
+
+        self.assertRaises(frappe.ValidationError, profile.save)
+
+    def test_a_site_without_a_system_manager_can_get_one_again(self):
+        frappe.db.set_value("User", FIRST, "enabled", 0)
+        make_user(SECOND, "Translator").add_roles("System Manager")
+
+        self.assertEqual(get_system_managers(only_name=True), [SECOND])
 
     def test_role_rows_of_two_system_managers_can_be_changed(self):
         make_system_manager(SECOND)

@@ -28,92 +28,89 @@ def validate_system_settings(doc, method=None):
         )
 
 
-def validate_user(doc, method=None):
-    """Keep one other enabled System Manager for as long as the block is on.
+def note_change(doc, method=None):
+    """Mark a save that can take a System Manager away, for the check after it.
 
-    Covers disabling the user, taking the role away, and a Role Profile that does either.
+    Only such a save is checked, so that a site that already has no System Manager
+    can still be migrated and given a new one.
     """
+    doc.flags.system_manager_savepoint = None
+    if had_system_manager_role(doc) or takes_role_row(doc):
+        set_savepoint(doc)
+
+
+def note_deletion(doc, method=None):
+    set_savepoint(doc)
+
+
+def set_savepoint(doc):
+    # A name of its own, because saving one document can save another.
+    doc.flags.system_manager_savepoint = f"system_manager_{frappe.generate_hash()}"
+    frappe.db.savepoint(doc.flags.system_manager_savepoint)
+
+
+def had_system_manager_role(doc):
     before = doc.get_doc_before_save()
-    if before and is_system_manager(before) and not is_system_manager(doc):
-        require_another_system_manager(doc.name)
+    if not before:
+        return False
+
+    if doc.doctype == "User":
+        return bool(before.enabled) and any(
+            row.role == "System Manager" for row in before.roles
+        )
+
+    return doc.doctype == "Has Role" and before.role == "System Manager"
 
 
-def validate_user_deletion(doc, method=None):
-    """Same rule as `validate_user`, for deleting the user or merging it into another."""
-    require_another_system_manager(doc.name)
-
-
-def validate_role_row(doc, method=None):
-    """Same rule, for a request that changes the user's role row and not the user."""
-    before = doc.get_doc_before_save()
-    if before and is_system_manager_row(before) and not is_same_row(before, doc):
-        require_another_system_manager(before.parent)
-
-
-def validate_role_row_deletion(doc, method=None):
-    """Same rule, for a request that deletes the user's role row."""
-    if is_system_manager_row(doc):
-        require_another_system_manager(doc.parent)
-
-
-def validate_taken_role_rows(doc, method=None):
-    """Same rule, for a save that takes the role row of another user by its name.
+def takes_role_row(doc):
+    """Tell whether the save takes a role row of another document by its name.
 
     Frappe moves such a row to the saved document without running the row's own hooks.
     Many doctypes have a table of roles, so this runs for each of them.
     """
-    row_names = [
-        row.name
+    before = doc.get_doc_before_save()
+    if not before:
+        return False
+
+    for field in get_role_tables(doc):
+        own_rows = {row.name for row in before.get(field) or []}
+        if any(
+            not row.is_new() and row.name not in own_rows
+            for row in doc.get(field) or []
+        ):
+            return True
+
+    return False
+
+
+def get_role_tables(doc):
+    return [
+        table.fieldname
         for table in doc.meta.get_table_fields()
         if table.options == "Has Role"
-        for row in doc.get(table.fieldname) or []
-        if row.name
     ]
-    if not row_names:
+
+
+def require_system_manager(doc, method=None):
+    """Undo the change when the block is on and no enabled System Manager is left.
+
+    Runs after the change is written, so it covers disabling, deleting or merging the
+    user, taking the role away in any way, and a Role Profile that does either.
+    """
+    savepoint = doc.flags.system_manager_savepoint
+    if not savepoint:
         return
 
-    owners = frappe.get_all(
-        "Has Role",
-        filters={
-            "name": ["in", row_names],
-            "parenttype": "User",
-            "role": "System Manager",
-        },
-        pluck="parent",
-    )
-    for user_name in owners:
-        if (doc.doctype, doc.name) != ("User", user_name):
-            require_another_system_manager(user_name)
-
-
-def is_system_manager(user):
-    # `cint`, because a request can send "0", which Frappe stores as 0.
-    return bool(cint(user.enabled)) and any(
-        row.role == "System Manager" for row in user.roles
-    )
-
-
-def is_system_manager_row(row):
-    return row.parenttype == "User" and row.role == "System Manager"
-
-
-def is_same_row(before, after):
-    fields = ("role", "parent", "parenttype", "parentfield")
-    return all(before.get(field) == after.get(field) for field in fields)
-
-
-def require_another_system_manager(user_name):
-    """Refuse the change when this user is the only enabled System Manager stored."""
     with explain_deadlock():
-        is_last = is_block_enabled(for_update=True) and (
-            lock_system_managers() == {user_name}
-        )
+        is_locked_out = is_block_enabled(for_update=True) and not lock_system_managers()
 
-    if is_last:
+    if is_locked_out:
+        # Some callers, such as `frappe.client.bulk_update`, go on after an error.
+        frappe.db.rollback(save_point=savepoint)
         frappe.throw(
             _(
-                "{0} is the only enabled System Manager while Administrator login is blocked. Give another user the System Manager role, or turn off Block Administrator Login in System Settings first."
-            ).format(frappe.bold(user_name)),
+                "This would leave no enabled System Manager while Administrator login is blocked. Give another user the System Manager role, or turn off Block Administrator Login in System Settings first."
+            ),
             title=_("System Manager Required"),
         )
 

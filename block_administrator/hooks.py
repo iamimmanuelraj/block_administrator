@@ -145,16 +145,18 @@ doc_events = {
     "System Settings": {
         "validate": "block_administrator.validations.validate_system_settings",
     },
+    # Every doctype, because any table of roles can take a role from a user.
+    "*": {
+        "validate": "block_administrator.validations.note_change",
+        "on_update": "block_administrator.validations.require_system_manager",
+    },
     "User": {
-        "validate": "block_administrator.validations.validate_user",
-        "on_trash": "block_administrator.validations.validate_user_deletion",
+        "on_trash": "block_administrator.validations.note_deletion",
+        "after_delete": "block_administrator.validations.require_system_manager",
     },
     "Has Role": {
-        "validate": "block_administrator.validations.validate_role_row",
-        "on_trash": "block_administrator.validations.validate_role_row_deletion",
-    },
-    "*": {
-        "validate": "block_administrator.validations.validate_taken_role_rows",
+        "on_trash": "block_administrator.validations.note_deletion",
+        "after_delete": "block_administrator.validations.require_system_manager",
     },
 }
 
