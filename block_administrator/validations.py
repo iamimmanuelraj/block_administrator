@@ -56,6 +56,36 @@ def validate_role_row_deletion(doc, method=None):
         require_another_system_manager(doc.parent)
 
 
+def validate_taken_role_rows(doc, method=None):
+    """Same rule, for a save that takes the role row of another user by its name.
+
+    Frappe moves such a row to the saved document without running the row's own hooks.
+    Many doctypes have a table of roles, so this runs for each of them.
+    """
+    row_names = [
+        row.name
+        for table in doc.meta.get_table_fields()
+        if table.options == "Has Role"
+        for row in doc.get(table.fieldname) or []
+        if row.name
+    ]
+    if not row_names:
+        return
+
+    owners = frappe.get_all(
+        "Has Role",
+        filters={
+            "name": ["in", row_names],
+            "parenttype": "User",
+            "role": "System Manager",
+        },
+        pluck="parent",
+    )
+    for user_name in owners:
+        if (doc.doctype, doc.name) != ("User", user_name):
+            require_another_system_manager(user_name)
+
+
 def is_system_manager(user):
     # `cint`, because a request can send "0", which Frappe stores as 0.
     return bool(cint(user.enabled)) and any(

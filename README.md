@@ -70,6 +70,8 @@ Cannot block Administrator login as no other enabled user has the System Manager
 
 While the block is on, the app also refuses to disable, delete or merge away the last of those users, or to take the role from them. This holds for every change that Frappe saves or deletes as a document: forms, bulk edits, Data Import, Role Profiles and the REST API. Turning the block off is always allowed.
 
+Each `bench migrate` checks this again. If no other enabled System Manager is left, it turns the block off and says so.
+
 It has two limits:
 
 - **Custom code:** SQL, `frappe.db.set_value`, `db_set` and flags such as `ignore_validate` skip Frappe's checks, this one included. Custom apps and Server Scripts can use them.
@@ -101,7 +103,8 @@ flowchart TD
 | `doc_events` → System Settings `validate` | `validations.validate_system_settings` | Needs another System Manager before the block can be turned on |
 | `doc_events` → User `validate`, `on_trash` | `validations.validate_user`, `validations.validate_user_deletion` | Keeps the last other System Manager while the block is on |
 | `doc_events` → Has Role `validate`, `on_trash` | `validations.validate_role_row`, `validations.validate_role_row_deletion` | The same, for a request that changes only the user's role row |
-| `after_install`, `after_migrate` | `install.after_install` | Creates the `block_administrator_login` Custom Field on System Settings |
+| `doc_events` → every doctype `validate` | `validations.validate_taken_role_rows` | The same, for a save that takes the user's role row into another document |
+| `after_install`, `after_migrate` | `install.after_install` | Creates the `block_administrator_login` Custom Field on System Settings, and turns off a block that nobody else could undo |
 | `before_uninstall` | `install.before_uninstall` | Removes the Custom Field and its value |
 
 The Custom Field is placed after `disable_user_pass_login`. If a later Frappe release drops that field, the app uses the next field in its list, or the end of the form.

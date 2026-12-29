@@ -2,6 +2,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils.user import get_system_managers
 
+from block_administrator.auth import is_block_enabled
 from block_administrator.install import after_install, before_uninstall
 
 FIRST = "guard.first@example.com"
@@ -47,6 +48,21 @@ class TestLockoutGuard(IntegrationTestCase):
         self.assertRaises(
             frappe.ValidationError, frappe.delete_doc, "Has Role", row.name
         )
+
+    def test_last_role_row_cannot_be_taken_by_another_document(self):
+        row = {"name": get_role_row(FIRST).name, "role": "System Manager"}
+        disabled_user = make_user(SECOND, "Translator")
+        disabled_user.enabled = 0
+        disabled_user.save()
+        profile = frappe.get_doc(
+            {"doctype": "Role Profile", "role_profile": "Guard Test Profile"}
+        ).insert()
+
+        for doc in (disabled_user, profile):
+            with self.subTest(doctype=doc.doctype):
+                doc.reload()
+                doc.set("roles", [row])
+                self.assertRaises(frappe.ValidationError, doc.save)
 
     def test_role_rows_of_two_system_managers_can_be_changed(self):
         make_system_manager(SECOND)
@@ -121,6 +137,17 @@ class TestLockoutGuard(IntegrationTestCase):
                 "select 1 from tabSingles where field='block_administrator_login'"
             )
         )
+
+    def test_migrate_turns_the_block_off_when_no_system_manager_is_left(self):
+        frappe.db.set_value("User", FIRST, "enabled", 0)
+        after_install()
+
+        self.assertFalse(is_block_enabled())
+
+    def test_migrate_keeps_the_block_when_a_system_manager_is_left(self):
+        after_install()
+
+        self.assertTrue(is_block_enabled())
 
     def test_migrate_puts_a_deleted_setting_back(self):
         remove_setting()

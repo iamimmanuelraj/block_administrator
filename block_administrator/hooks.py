@@ -86,7 +86,7 @@ app_license = "gpl-3.0"
 # before_install = "block_administrator.install.before_install"
 after_install = "block_administrator.install.after_install"
 
-# Puts the setting back, and keeps its text current, on every migrate.
+# Puts the setting back, keeps its text current, and turns off an unsafe block.
 after_migrate = "block_administrator.install.after_install"
 
 # Uninstallation
@@ -152,6 +152,9 @@ doc_events = {
     "Has Role": {
         "validate": "block_administrator.validations.validate_role_row",
         "on_trash": "block_administrator.validations.validate_role_row_deletion",
+    },
+    "*": {
+        "validate": "block_administrator.validations.validate_taken_role_rows",
     },
 }
 
