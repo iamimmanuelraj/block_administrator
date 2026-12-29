@@ -1,32 +1,34 @@
 # Block Administrator 🛡️
 
-Stop the built-in `Administrator` account on your Frappe site from logging in with an email and password — **one checkbox, enforced server-side, lockout-proof.**
+Stop the built-in `Administrator` account on your Frappe site from logging in, with one checkbox in System Settings.
 
-The built-in `Administrator` account is the most valuable default credential on every Frappe installation. This app removes it from the email-password attack surface entirely.
+Every Frappe site has an account named `Administrator`, and it can do everything. Attackers know the name, so they only have to guess the password. This app takes that account off the login page and makes sure someone else can still manage the site.
 
-## 📋 Table of Contents
+## Table of contents
 - [Features](#features)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Usage](#usage)
+- [What is blocked](#what-is-blocked)
 - [Lockout protection](#lockout-protection)
-- [How It Works](#how-it-works)
-- [Architecture](#architecture)
+- [How it works](#how-it-works)
 - [Tests](#tests)
 - [Version support](#version-support)
+- [Uninstalling](#uninstalling)
 - [Credits](#credits)
 - [License](#license)
 
 ## Features
-- ✅ Blocks `Administrator` email/password login when enabled
-- ✅ **Pure server-side** — `on_login` session hook, zero client-side JS, zero DOM hacks
-- ✅ **Lockout-proof** — refuses to enable if no other enabled System Manager exists
-- ✅ Install-time custom field with anchor fallback; patch ships upgrades from v15
-- ✅ Existing `Administrator` sessions are never interrupted
-- ✅ Works with **Frappe v16**
+- **One checkbox:** the setting sits in System Settings, next to Frappe's own login options.
+- **Enforced on the server:** Frappe's own session hooks refuse the login. There is no client script and no monkey patching.
+- **Lockout protection:** while the block is on, one other enabled System Manager always has to remain.
+- **Logged:** each refused password login is kept in the Activity Log.
+- **Clean uninstall:** the setting is removed with the app.
 
 ## Requirements
-- **Frappe v16** (bench)
+- Frappe 16
+
+For Frappe 15, see [Version support](#version-support).
 
 ## Installation
 
@@ -35,98 +37,103 @@ bench get-app https://github.com/iamimmanuelraj/block_administrator --branch ver
 bench --site your-site.com install-app block_administrator
 ```
 
-> Using the `develop` branch? Same code — `develop` is the v16 line with nightly CI.
-
 ## Usage
 
-1. Install the app (above).
-2. Go to **System Settings → Login**.
-3. Check **Block Administrator Login** — it sits right below *Disable Username/Password Login*, or on the Advanced tab.
-4. Save. The `Administrator` account can no longer log in with an email and password. Unchecking re-enables login immediately.
+1. Make sure another enabled user has the **System Manager** role, and that they can log in.
+2. Open **System Settings** and go to the **Login** tab.
+3. Tick **Block Administrator Login**, right below *Disable Username/Password Login*.
+4. Save.
 
-Current logged-in sessions of the `Administrator` account are **not** affected by this setting — only future logins are blocked.
+Untick it to let `Administrator` log in again. Both changes take effect at once.
 
-<details>
-<summary>Why block the administrator account?</summary>
-<br>
-The `Administrator` account has full system access. When email-password authentication is enabled, it becomes a high-value target for brute-force attacks. This app mitigates the risk by preventing direct login to the account — without disabling email-password login for everyone else.
-</details>
+## What is blocked
+
+| Way in as `Administrator` | While the block is on |
+|---|---|
+| Password | Refused |
+| Login link by email, social login, LDAP | Refused |
+| `bench browse --user Administrator` | Refused |
+| A session that was already open | Keeps working |
+| API key and secret of `Administrator` | Keeps working |
+
+- To end open sessions, log `Administrator` out before you turn the block on.
+- If `Administrator` has API keys that you don't use, remove them. The block does not cover API keys.
+- Hosting tools that log you in as `Administrator` open a session the same way as `bench browse`, so they are refused too. On Frappe Cloud, log in as your own System Manager user instead.
 
 ## Lockout protection
 
-You **cannot** lock yourself out. Enabling the block is rejected unless at least one *other* enabled user holds the **System Manager** role, so a recovery path always exists.
+You can turn the block on only when another enabled user has the **System Manager** role:
 
 ```
 Cannot block Administrator login as no other enabled user has the System Manager role. You would lose all admin access.
 ```
 
-Disabling the block (or saving unrelated settings) is always allowed.
+While the block is on, the app also refuses to disable or delete the last of those users, or to take the role away from them. This covers Desk, the REST API and Role Profiles. Turning the block off is always allowed.
 
-## How It Works
+The app can't see two things: whether that user still knows their password, and changes made directly in the database. If nobody can log in, turn the block off from the server:
+
+```bash
+bench --site your-site.com execute frappe.db.set_single_value --args "['System Settings', 'block_administrator_login', 0]"
+```
+
+## How it works
 
 ```mermaid
 flowchart TD
-    A[Login with email + password] --> B[Frappe verifies credentials]
-    B --> C{on_login hook<br/>validate_login}
-    C --> D{user is Administrator?}
-    D -->|No| E[Session created — normal flow]
-    D -->|Yes| F{block_administrator_login<br/>enabled?}
-    F -->|No| E
-    F -->|Yes| G[AuthenticationError —<br/>login rejected, no session]
-
-    H[Save System Settings] --> I{doc_events validate<br/>validate_system_settings}
-    I --> J{enabling the block?}
-    J -->|No| K[Allowed]
-    J -->|Yes| L{another enabled user<br/>with System Manager?}
-    L -->|Yes| K
-    L -->|No| M[ValidationError —<br/>lockout prevented]
+    A[Password login] --> B{before_login<br/>Administrator and block on?}
+    B -->|Yes| X[Refused and logged]
+    B -->|No| C[Frappe checks the password]
+    C --> D
+    E[Email link, social login,<br/>LDAP, bench browse] --> D{on_login<br/>Administrator and block on?}
+    D -->|Yes| Y[Refused, no session created]
+    D -->|No| F[Session created]
 ```
 
-The `on_login` hook runs **after** credentials are verified but **before** the session is created — a blocked login fails cleanly with an `AuthenticationError` and leaves no session behind.
+| Hook | Handler | Purpose |
+|------|---------|---------|
+| `before_login` | `auth.reject_password_login` | Refuses a password login as `Administrator` before Frappe checks the password |
+| `on_login` | `auth.validate_login` | Refuses every other new session for `Administrator` |
+| `doc_events` → System Settings `validate` | `validations.validate_system_settings` | Needs another System Manager before the block can be turned on |
+| `doc_events` → User `validate`, `on_trash` | `validations.validate_user`, `validations.validate_user_deletion` | Keeps the last other System Manager while the block is on |
+| `after_install`, `after_migrate` | `install.after_install` | Creates the `block_administrator_login` Custom Field on System Settings |
+| `before_uninstall` | `install.before_uninstall` | Removes the Custom Field and its value |
 
-## Architecture
-
-The v16 line is a full server-side rewrite of the v15 approach. No DocType, no client script — everything lives in four small modules:
-
-| Module | Responsibility |
-|--------|----------------|
-| `install.py` | Creates the `block_administrator_login` Check **custom field** on System Settings at install. `insert_after` resolves against live metadata (`disable_user_pass_login` → `login_methods_section` → `deny_multiple_sessions` → `session_expiry`), falling back to `append` so it never breaks on future Frappe changes |
-| `auth/__init__.py` | `validate_login(login_manager)` — the `on_login` hook. Rejects `Administrator` logins when the setting is on; bails out gracefully if the custom field hasn't synced yet |
-| `validations.py` | `validate_system_settings(doc)` — the `doc_events` guard that prevents enabling the block when no other enabled System Manager exists |
-| `patches/v1_0_0/` | Migration patch that adds the custom field to existing installs (e.g. upgrading from v15) |
-
-| Hook | Type | Purpose |
-|------|------|---------|
-| `on_login` | Session hook | Blocks `Administrator` login post-verification, pre-session |
-| `doc_events` → `System Settings.validate` | Document event | Lockout guard on enable |
-| `after_install` | Install hook | Creates the custom field |
-
-**Why this design?** The v15 approach injected the checkbox into the System Settings form with client-side JS and stored state in a singleton DocType — fragile against Frappe UI changes and bypassable at the framework layer. The v16 rewrite is declarative: a real custom field, a session-level hook, and server-side validation only.
+The Custom Field is placed after `disable_user_pass_login`. If a later Frappe release drops that field, the app uses the next field in its list, or the end of the form.
 
 ## Tests
 
-`block_administrator/tests/test_block_administrator.py` — integration tests covering:
-- `test_blocks_administrator_login_when_enabled`
-- `test_allows_administrator_login_when_disabled`
-- `test_allows_other_users_when_enabled`
-- `test_rejects_enabling_when_no_other_users`
-- `test_rejects_enabling_when_no_other_system_manager`
-- `test_allows_enabling_when_other_system_manager_exists`
-- `test_allows_disabling_always`
+The integration tests run Frappe's own login and save code:
+
+- `test_login.py`: password logins, other login methods and the Activity Log
+- `test_lockout_guard.py`: the last System Manager, uninstall and migrate
+- `test_block_administrator.py`: turning the block on and off
 
 ```bash
-bench --site your-site.com run-tests --app block_administrator
+bench --site test-site.localhost set-config allow_tests true
+bench --site test-site.localhost run-tests --app block_administrator
 ```
+
+Run them on a test site, never on a live one.
 
 ## Version support
 
-| Branch | Frappe | Mechanism | Status |
-|--------|--------|-----------|--------|
-| `version-16` | v16 | Server-side custom field + `on_login` hook | Current |
-| `develop` | v16 | Same + nightly CI | Current |
-| `version-15` | v15 | Injected checkbox + singleton DocType + auth hook | Legacy |
+| Branch | Frappe | Status |
+|--------|--------|--------|
+| `version-16` | 16 | Current |
+| `develop` | 16 | Next release |
+| `version-15` | 15 | Legacy |
 
-> **Migrating from v15:** `version-15` / `version-16` are **branches of the same app** — do not uninstall. In bench, switch the app checkout to the `version-16` branch, then run `bench --site your-site.com migrate`. The `v1_0_0` patch creates the custom field, carries over the old `block_administrator_login` value from the `Block Administrator` singleton, and removes the orphaned Module Def left behind by the old module.
+The `version-15` branch works differently. It has no lockout protection, and it also stops sessions and API keys of `Administrator` that are already in use.
+
+**Moving from Frappe 15 to 16:** don't uninstall the app. Switch it to the `version-16` branch along with Frappe, then run `bench --site your-site.com migrate`. Your setting is carried over.
+
+## Uninstalling
+
+```bash
+bench --site your-site.com uninstall-app block_administrator
+```
+
+This removes the setting, and `Administrator` can log in again.
 
 ## Credits
 
@@ -134,4 +141,4 @@ Built on the [Frappe Framework](https://frappeframework.com), the open-source, m
 
 ## License
 
-[GPLv3](LICENSE) — see the LICENSE file for the full text.
+Copyright (c) 2025 Immanuel Raj. Released under the [GNU General Public License v3.0](LICENSE) or any later version.

@@ -2,12 +2,14 @@
 
 ## Supported Versions
 
-Below are the versions of Block Administrator that are currently supported with security updates:
+These versions of Block Administrator get security updates:
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 1.x.x   | :white_check_mark: |
-| < 1.0   | :x:                |
+| Version | Branch       | Frappe | Supported |
+| ------- | ------------ | ------ | --------- |
+| 16.x    | `version-16` | 16     | Yes       |
+| 0.x     | `version-15` | 15     | Legacy    |
+
+The [README](README.md#what-is-blocked) lists what the app blocks and what it does not. API keys and sessions that were already open are outside its scope.
 
 ## Reporting a Vulnerability
 
@@ -42,7 +44,6 @@ We take the security of Block Administrator seriously. If you believe you've fou
 4. Users will be notified through:
    - GitHub release notes
    - Security advisories
-   - Our community forums
 
 ## Best Practices for Users
 
