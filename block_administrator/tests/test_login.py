@@ -16,19 +16,20 @@ class TestLogin(IntegrationTestCase):
             "select password from `__Auth` where doctype='User' and name='Administrator' and fieldname='password'"
         )
         update_password("Administrator", PASSWORD)
-        self.attempt_limit = frappe.db.get_single_value(
-            "System Settings", "allow_consecutive_login_attempts"
-        )
+        self.settings = {
+            field: frappe.db.get_single_value("System Settings", field)
+            for field in (
+                "block_administrator_login",
+                "allow_login_using_user_name",
+                "allow_consecutive_login_attempts",
+            )
+        }
         reset_attempts()
         set_block(1)
 
     def tearDown(self):
-        set_block(0)
         reset_attempts()
-        frappe.db.set_single_value(
-            "System Settings", "allow_consecutive_login_attempts", self.attempt_limit
-        )
-        frappe.db.set_single_value("System Settings", "allow_login_using_user_name", 0)
+        frappe.db.set_single_value("System Settings", self.settings)
         if self.password_row:
             frappe.db.sql(
                 "update `__Auth` set password=%s where doctype='User' and name='Administrator' and fieldname='password'",

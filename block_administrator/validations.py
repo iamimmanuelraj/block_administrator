@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+
 import frappe
 from frappe import _
 from frappe.utils import cint
@@ -14,7 +16,10 @@ def validate_system_settings(doc, method=None):
     if not doc.has_value_changed("block_administrator_login"):
         return
 
-    if not lock_system_managers():
+    with explain_deadlock():
+        system_managers = lock_system_managers()
+
+    if not system_managers:
         frappe.throw(
             _(
                 "Cannot block Administrator login as no other enabled user has the System Manager role. You would lose all admin access."
@@ -69,7 +74,12 @@ def is_same_row(before, after):
 
 def require_another_system_manager(user_name):
     """Refuse the change when this user is the only enabled System Manager stored."""
-    if is_block_enabled(for_update=True) and lock_system_managers() == {user_name}:
+    with explain_deadlock():
+        is_last = is_block_enabled(for_update=True) and (
+            lock_system_managers() == {user_name}
+        )
+
+    if is_last:
         frappe.throw(
             _(
                 "{0} is the only enabled System Manager while Administrator login is blocked. Give another user the System Manager role, or turn off Block Administrator Login in System Settings first."
@@ -94,3 +104,22 @@ def lock_system_managers():
         for_update=True,
     ).run(pluck="name")
     return set(names)
+
+
+@contextmanager
+def explain_deadlock():
+    """Say in plain words why the database refused one of two changes made at once.
+
+    Frappe locks each user before these checks run, so two such changes can wait on each
+    other. The database then undoes one of them, and the last System Manager stays.
+    """
+    try:
+        yield
+    except frappe.QueryDeadlockError as error:
+        # Keep the type, because the transaction is already rolled back.
+        frappe.throw(
+            _(
+                "Another change to a System Manager was saved at the same moment, so this one was not saved. Please try again."
+            ),
+            exc=type(error),
+        )
