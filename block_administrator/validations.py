@@ -38,6 +38,16 @@ def check_disabling(doc, method=None):
         refuse_if_nobody_stays({doc.name})
 
 
+def check_merge(doc, method=None, old=None, new=None, merge=False):
+    """Refuse to merge the last System Manager into another user.
+
+    Runs on ``before_rename``, because Frappe moves the user's records and commits
+    before it deletes the user.
+    """
+    if merge and had_system_manager_role(doc, before=doc):
+        refuse_if_nobody_stays({doc.name})
+
+
 def note_change(doc, method=None):
     """Mark a save that can take a System Manager away, for the check after it.
 
@@ -105,8 +115,8 @@ def set_savepoint(doc):
     frappe.db.savepoint(doc.flags.system_manager_savepoint)
 
 
-def had_system_manager_role(doc):
-    before = doc.get_doc_before_save()
+def had_system_manager_role(doc, before=None):
+    before = before or doc.get_doc_before_save()
     if not before:
         return False
 
@@ -117,7 +127,9 @@ def had_system_manager_role(doc):
 
 
 def has_system_manager_row(user):
-    return any(row.role == "System Manager" for row in user.roles)
+    # A request can send one row twice. Frappe saves the rows in order, so the last wins.
+    roles = {row.name or row.idx: row.role for row in user.roles}
+    return "System Manager" in roles.values()
 
 
 def get_taken_role_rows(doc):
