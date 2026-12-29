@@ -105,7 +105,7 @@ flowchart TD
 | `before_login` | `auth.reject_password_login` | Refuses a password login as `Administrator` before Frappe checks the password |
 | `on_login` | `auth.validate_login` | Refuses every other new session for `Administrator` |
 | `doc_events` → System Settings `validate` | `validations.validate_system_settings` | Needs another System Manager before the block can be turned on |
-| `doc_events` → every doctype `before_validate`, `validate`, `on_update` | `validations.check_before_save`, `validations.note_change`, `validations.require_system_manager` | Refuses a save that would leave no System Manager, then looks at the stored result and undoes the save if nobody is left. It runs for every doctype because any table of roles can take a role from a user |
+| `doc_events` → every doctype `before_validate`, `validate`, `on_update` and the events for submitted documents | `validations.check_disabling`, `validations.note_change`, `validations.require_system_manager` | Refuses a save that would leave no System Manager, then looks at the stored result and undoes the save if nobody is left. It runs for every doctype because any table of roles can take a role from a user |
 | `doc_events` → User and Has Role `on_trash`, `after_delete` | `validations.note_deletion`, `validations.require_system_manager` | The same, for a deletion |
 | `after_install`, `after_migrate` | `install.after_install` | Creates the `block_administrator_login` Custom Field on System Settings, and turns off a block that nobody else could undo |
 | `before_uninstall` | `install.before_uninstall` | Removes the Custom Field and its value |

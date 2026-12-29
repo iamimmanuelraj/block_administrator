@@ -10,10 +10,41 @@ from block_administrator.install import after_install, before_uninstall
 
 FIRST = "guard.first@example.com"
 SECOND = "guard.second@example.com"
+SUBMITTABLE = "Guard Test Submittable"
 
 
 class TestLockoutGuard(IntegrationTestCase):
     """While the block is on, one other enabled System Manager has to remain."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # Not in a test, because MariaDB commits when it creates a table.
+        frappe.get_doc(
+            {
+                "doctype": "DocType",
+                "name": SUBMITTABLE,
+                "module": "Core",
+                "custom": 1,
+                "is_submittable": 1,
+                "fields": [
+                    {
+                        "fieldname": "roles",
+                        "fieldtype": "Table",
+                        "options": "Has Role",
+                        "allow_on_submit": 1,
+                    }
+                ],
+                "permissions": [{"role": "System Manager", "read": 1, "submit": 1}],
+            }
+        ).insert()
+        frappe.db.commit()
+
+    @classmethod
+    def tearDownClass(cls):
+        frappe.delete_doc("DocType", SUBMITTABLE, force=True)
+        frappe.db.commit()
+        super().tearDownClass()
 
     def setUp(self):
         for user_name in get_system_managers(only_name=True):
@@ -112,19 +143,44 @@ class TestLockoutGuard(IntegrationTestCase):
         self.assertEqual(get_system_managers(only_name=True), [SECOND])
 
     def test_last_system_manager_cannot_lose_the_role_through_a_user_type(self):
-        user_type = frappe.get_doc(
-            {"doctype": "User Type", "role": "System Manager", "is_standard": 0}
-        )
-        user_type.name = "Guard Test Type"
-        user_type.db_insert()
-        frappe.db.set_value("User", FIRST, "user_type", user_type.name)
-        user_type.reload()
-        user_type.role = "Translator"
-        user_type.flags.ignore_mandatory = True
-        user_type.flags.ignore_links = True
+        for role in ("System Manager", None):
+            with self.subTest(role=role):
+                user_type = frappe.new_doc("User Type")
+                user_type.update({"name": f"Guard Test Type {role}", "role": role})
+                user_type.db_insert()
+                frappe.db.set_value("User", FIRST, "user_type", user_type.name)
+                user_type.reload()
+                user_type.role = "Translator"
+                user_type.flags.ignore_mandatory = True
+                user_type.flags.ignore_links = True
 
-        self.assertRaises(frappe.ValidationError, user_type.save)
-        self.assertEqual(get_role_row(FIRST).role, "System Manager")
+                self.assertRaises(frappe.ValidationError, user_type.save)
+                self.assertEqual(get_role_row(FIRST).role, "System Manager")
+
+    def test_last_system_manager_can_get_the_role_from_a_role_profile(self):
+        profile = frappe.get_doc(
+            {
+                "doctype": "Role Profile",
+                "role_profile": "Guard Test Profile",
+                "roles": [{"role": "System Manager"}],
+            }
+        ).insert()
+        user = frappe.get_doc("User", FIRST)
+        user.set("roles", [])
+        user.append("role_profiles", {"role_profile": profile.name})
+        user.save()
+
+        self.assertEqual(get_system_managers(only_name=True), [FIRST])
+
+    def test_last_role_row_cannot_be_taken_by_a_submitted_document(self):
+        row = {"name": get_role_row(FIRST).name, "role": "System Manager"}
+        for change in ("save", "cancel"):
+            with self.subTest(change=change):
+                doc = frappe.get_doc({"doctype": SUBMITTABLE}).insert()
+                doc.submit()
+                doc.reload()
+                doc.set("roles", [row])
+                self.assertRaises(frappe.ValidationError, getattr(doc, change))
 
     def test_role_rows_of_two_system_managers_can_be_changed(self):
         make_system_manager(SECOND)
