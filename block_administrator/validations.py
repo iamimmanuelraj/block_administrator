@@ -28,22 +28,14 @@ def validate_system_settings(doc, method=None):
         )
 
 
-def check_before_save(doc, method=None):
-    """Refuse a save that already shows that it leaves no enabled System Manager.
+def check_disabling(doc, method=None):
+    """Refuse to disable the last System Manager before Frappe does anything else.
 
-    Runs first of all on ``before_validate``, because Frappe can commit while it saves a
-    user: when it ends the sessions of one who is disabled or loses access to the desk.
+    Runs on ``before_validate``, because Frappe ends the user's sessions during
+    ``validate``, and commits when it does.
     """
-    leaving = get_leaving_system_managers(doc)
-    if not leaving:
-        return
-
-    with explain_deadlock():
-        is_locked_out = is_block_enabled(for_update=True) and not (
-            lock_system_managers() - leaving
-        )
-    if is_locked_out:
-        throw_no_system_manager()
+    if had_system_manager_role(doc) and doc.doctype == "User" and not cint(doc.enabled):
+        refuse_if_nobody_stays({doc.name})
 
 
 def note_change(doc, method=None):
@@ -53,10 +45,28 @@ def note_change(doc, method=None):
     can still be migrated and given a new one.
     """
     doc.flags.system_manager_savepoint = None
-    if had_system_manager_role(doc) or get_taken_role_rows(doc):
-        # Again, because a Role Profile changes the roles during `validate`.
-        check_before_save(doc)
+    if (
+        had_system_manager_role(doc)
+        or get_taken_role_rows(doc)
+        # It replaces the roles of its users without running their hooks.
+        or (doc.doctype == "User Type" and lock_system_managers())
+    ):
+        # Refuse what already shows, because Frappe also commits when it ends the
+        # sessions of a user who loses access to the desk. The roles are final here.
+        refuse_if_nobody_stays(get_leaving_system_managers(doc))
         set_savepoint(doc)
+
+
+def refuse_if_nobody_stays(leaving):
+    if not leaving:
+        return
+
+    with explain_deadlock():
+        is_locked_out = is_block_enabled(for_update=True) and not (
+            lock_system_managers() - leaving
+        )
+    if is_locked_out:
+        throw_no_system_manager()
 
 
 def get_leaving_system_managers(doc):
@@ -103,8 +113,7 @@ def had_system_manager_role(doc):
     if doc.doctype == "User":
         return bool(before.enabled) and has_system_manager_row(before)
 
-    # The role of a User Type goes to its users without running their hooks.
-    return doc.doctype in ("Has Role", "User Type") and before.role == "System Manager"
+    return doc.doctype == "Has Role" and before.role == "System Manager"
 
 
 def has_system_manager_row(user):
