@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.auth import CookieManager, LoginAttemptTracker, LoginManager
+from frappe.core.doctype.activity_log.activity_log import add_authentication_log
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import set_request
 from frappe.utils.password import update_password
@@ -85,6 +86,14 @@ class TestLogin(FrappeTestCase):
                 with self.assertRaises(frappe.SecurityException):
                     login("Administrator", "wrong")
 
+    def test_a_login_that_went_through_still_resets_the_limit(self):
+        for _attempt in range(2):
+            self.assert_login_refused("nobody@example.com", "wrong")
+        add_authentication_log("Test", "someone@example.com")
+        self.assert_login_refused("Administrator", PASSWORD)
+
+        self.assertEqual(LoginAttemptTracker("127.0.0.1").login_failed_count, 1)
+
     def test_two_factor_prompt_is_not_sent(self):
         start_two_factor_login()
         self.assertIn("tmp_id", frappe.local.response)
@@ -126,7 +135,7 @@ def reset_attempts():
         LoginAttemptTracker(key).add_success_attempt()
     frappe.db.delete(
         "Activity Log",
-        {"ip_address": "127.0.0.1", "operation": "Login", "status": "Failed"},
+        {"ip_address": "127.0.0.1", "operation": "Login"},
     )
 
 

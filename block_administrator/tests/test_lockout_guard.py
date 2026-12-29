@@ -2,7 +2,9 @@ from unittest.mock import patch
 
 import frappe
 from frappe.client import bulk_update
+from frappe.core.doctype.user.user import User
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import now
 from frappe.utils.user import get_system_managers
 
 from block_administrator.auth import is_block_enabled
@@ -120,6 +122,16 @@ class TestLockoutGuard(FrappeTestCase):
 
         self.assertRaises(frappe.ValidationError, user.save)
 
+    def test_last_system_manager_cannot_be_merged_into_another_user(self):
+        make_user(SECOND, "Translator")
+        todo = frappe.get_doc(
+            {"doctype": "ToDo", "description": "Guard test", "allocated_to": FIRST}
+        ).insert()
+
+        with self.assertRaises(frappe.ValidationError):
+            frappe.rename_doc("User", FIRST, SECOND, merge=True, force=True)
+        self.assertEqual(todo.db_get("allocated_to"), FIRST)
+
     def test_one_document_cannot_take_the_role_rows_of_every_system_manager(self):
         make_system_manager(SECOND)
         profile = frappe.get_doc(
@@ -212,20 +224,49 @@ class TestLockoutGuard(FrappeTestCase):
     def test_last_system_manager_cannot_lose_the_role_while_logged_in(self):
         # Frappe commits when it ends the sessions of a user who loses access to the desk.
         frappe.db.sql(
-            "insert into `tabSessions` (sid, user, sessiondata, lastupdate, status) values ('guard-test', %s, '{}', now(), 'Active')",
-            FIRST,
+            "insert into `tabSessions` (sid, user, sessiondata, lastupdate, status) values ('guard-test', %s, '{}', %s, 'Active')",
+            (FIRST, now()),
         )
         user = frappe.get_doc("User", FIRST)
-        user.set("roles", [])
-
-        with patch.object(frappe.db, "commit") as commit:
-            self.assertRaises(frappe.ValidationError, user.save)
-        commit.assert_not_called()
+        row = {"name": get_role_row(FIRST).name}
+        for roles in (
+            [],
+            [row | {"role": "System Manager"}, row | {"role": "Translator"}],
+        ):
+            with (
+                self.subTest(roles=roles),
+                patch.object(frappe.db, "commit") as commit,
+            ):
+                user.reload()
+                user.set("roles", roles)
+                user.new_password = frappe.generate_hash()
+                user.logout_all_sessions = 1
+                self.assertRaises(frappe.ValidationError, user.save)
+                commit.assert_not_called()
 
     def test_last_system_manager_cannot_be_deleted(self):
         self.assertRaises(
             frappe.ValidationError, frappe.delete_doc, "User", FIRST, force=True
         )
+
+    def test_deleting_the_last_system_manager_stops_before_the_sessions_end(self):
+        self.addCleanup(frappe.set_user, frappe.session.user)
+        frappe.set_user(FIRST)
+        with patch.object(User, "on_trash") as on_trash:
+            self.assertRaises(
+                frappe.ValidationError, frappe.delete_doc, "User", FIRST, force=True
+            )
+        on_trash.assert_not_called()
+
+    def test_other_permissions_on_users_stay_as_they_are(self):
+        make_user(SECOND, "Translator")
+        self.addCleanup(frappe.set_user, frappe.session.user)
+        frappe.set_user(FIRST)
+        for user_name, is_allowed in ((SECOND, True), ("Administrator", False)):
+            for ptype in ("read", "write", "delete"):
+                with self.subTest(user_name=user_name, ptype=ptype):
+                    user = frappe.get_doc("User", user_name)
+                    self.assertEqual(user.has_permission(ptype), is_allowed)
 
     def test_one_of_two_system_managers_can_be_disabled(self):
         make_system_manager(SECOND)

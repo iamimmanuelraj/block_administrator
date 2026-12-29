@@ -125,9 +125,9 @@ before_uninstall = "block_administrator.install.before_uninstall"
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
 #
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+has_permission = {
+    "User": "block_administrator.permissions.check_user_permission",
+}
 
 # DocType Class
 # ---------------
@@ -157,6 +157,7 @@ doc_events = {
         "on_cancel": "block_administrator.validations.require_system_manager",
     },
     "User": {
+        "before_rename": "block_administrator.validations.check_merge",
         "on_trash": "block_administrator.validations.note_deletion",
         "after_delete": "block_administrator.validations.require_system_manager",
     },

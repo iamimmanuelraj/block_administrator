@@ -1,3 +1,5 @@
+from itertools import takewhile
+
 import frappe
 from frappe import _
 from frappe.auth import get_login_attempt_tracker
@@ -72,20 +74,21 @@ def count_failed_attempt(user_name):
         (frappe.local.request_ip, "ip_address"),
     ):
         tracker = get_login_attempt_tracker(key, raise_locked_exception=False)
-        failed_at = frappe.get_all(
+        logins = frappe.get_all(
             "Activity Log",
             filters={
                 column: key,
                 "operation": "Login",
-                "status": "Failed",
                 "creation": [">", now_datetime() - tracker.lock_interval],
             },
-            order_by="creation asc",
-            pluck="creation",
+            fields=["status", "creation"],
+            order_by="creation desc",
         )
-        if failed_at:
-            tracker.login_failed_time = failed_at[0]
-            tracker.login_failed_count = len(failed_at)
+        # A login that went through has reset the count, so stop there.
+        failed = list(takewhile(lambda login: login.status == "Failed", logins))
+        if failed:
+            tracker.login_failed_time = failed[-1].creation
+            tracker.login_failed_count = len(failed)
         tracker.add_failure_attempt()
 
 
