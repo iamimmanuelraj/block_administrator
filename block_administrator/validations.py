@@ -28,6 +28,24 @@ def validate_system_settings(doc, method=None):
         )
 
 
+def check_before_save(doc, method=None):
+    """Refuse a save that already shows that it leaves no enabled System Manager.
+
+    Runs first of all on ``before_validate``, because Frappe can commit while it saves a
+    user: when it ends the sessions of one who is disabled or loses access to the desk.
+    """
+    leaving = get_leaving_system_managers(doc)
+    if not leaving:
+        return
+
+    with explain_deadlock():
+        is_locked_out = is_block_enabled(for_update=True) and not (
+            lock_system_managers() - leaving
+        )
+    if is_locked_out:
+        throw_no_system_manager()
+
+
 def note_change(doc, method=None):
     """Mark a save that can take a System Manager away, for the check after it.
 
@@ -35,8 +53,36 @@ def note_change(doc, method=None):
     can still be migrated and given a new one.
     """
     doc.flags.system_manager_savepoint = None
-    if had_system_manager_role(doc) or takes_role_row(doc):
+    if had_system_manager_role(doc) or get_taken_role_rows(doc):
+        # Again, because a Role Profile changes the roles during `validate`.
+        check_before_save(doc)
         set_savepoint(doc)
+
+
+def get_leaving_system_managers(doc):
+    """Return the users that this save takes the System Manager role from, or disables."""
+    leaving = set()
+    if (
+        doc.doctype == "User"
+        and had_system_manager_role(doc)
+        # `cint`, because a request can send "0", which Frappe stores as 0.
+        and not (cint(doc.enabled) and has_system_manager_row(doc))
+    ):
+        leaving.add(doc.name)
+
+    if row_names := get_taken_role_rows(doc):
+        leaving.update(
+            frappe.get_all(
+                "Has Role",
+                filters={
+                    "name": ["in", row_names],
+                    "parenttype": "User",
+                    "role": "System Manager",
+                },
+                pluck="parent",
+            )
+        )
+    return leaving
 
 
 def note_deletion(doc, method=None):
@@ -55,32 +101,35 @@ def had_system_manager_role(doc):
         return False
 
     if doc.doctype == "User":
-        return bool(before.enabled) and any(
-            row.role == "System Manager" for row in before.roles
-        )
+        return bool(before.enabled) and has_system_manager_row(before)
 
-    return doc.doctype == "Has Role" and before.role == "System Manager"
+    # The role of a User Type goes to its users without running their hooks.
+    return doc.doctype in ("Has Role", "User Type") and before.role == "System Manager"
 
 
-def takes_role_row(doc):
-    """Tell whether the save takes a role row of another document by its name.
+def has_system_manager_row(user):
+    return any(row.role == "System Manager" for row in user.roles)
+
+
+def get_taken_role_rows(doc):
+    """Return the names of role rows that the save takes from another document.
 
     Frappe moves such a row to the saved document without running the row's own hooks.
     Many doctypes have a table of roles, so this runs for each of them.
     """
     before = doc.get_doc_before_save()
     if not before:
-        return False
+        return []
 
+    taken = []
     for field in get_role_tables(doc):
         own_rows = {row.name for row in before.get(field) or []}
-        if any(
-            not row.is_new() and row.name not in own_rows
+        taken += [
+            row.name
             for row in doc.get(field) or []
-        ):
-            return True
-
-    return False
+            if not row.is_new() and row.name not in own_rows
+        ]
+    return taken
 
 
 def get_role_tables(doc):
@@ -107,12 +156,16 @@ def require_system_manager(doc, method=None):
     if is_locked_out:
         # Some callers, such as `frappe.client.bulk_update`, go on after an error.
         frappe.db.rollback(save_point=savepoint)
-        frappe.throw(
-            _(
-                "This would leave no enabled System Manager while Administrator login is blocked. Give another user the System Manager role, or turn off Block Administrator Login in System Settings first."
-            ),
-            title=_("System Manager Required"),
-        )
+        throw_no_system_manager()
+
+
+def throw_no_system_manager():
+    frappe.throw(
+        _(
+            "This would leave no enabled System Manager while Administrator login is blocked. Give another user the System Manager role, or turn off Block Administrator Login in System Settings first."
+        ),
+        title=_("System Manager Required"),
+    )
 
 
 def lock_system_managers():

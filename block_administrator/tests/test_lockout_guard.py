@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.client import bulk_update
 from frappe.tests import IntegrationTestCase
@@ -71,6 +73,7 @@ class TestLockoutGuard(IntegrationTestCase):
 
         self.assertEqual(len(result["failed_docs"]), 1)
         self.assertEqual(get_system_managers(only_name=True), [FIRST])
+        self.assertTrue(frappe.db.get_value("Notification Settings", FIRST, "enabled"))
 
     def test_last_role_row_cannot_be_sent_twice(self):
         # Frappe saves the rows in order, so the second one replaces the role.
@@ -108,6 +111,21 @@ class TestLockoutGuard(IntegrationTestCase):
 
         self.assertEqual(get_system_managers(only_name=True), [SECOND])
 
+    def test_last_system_manager_cannot_lose_the_role_through_a_user_type(self):
+        user_type = frappe.get_doc(
+            {"doctype": "User Type", "role": "System Manager", "is_standard": 0}
+        )
+        user_type.name = "Guard Test Type"
+        user_type.db_insert()
+        frappe.db.set_value("User", FIRST, "user_type", user_type.name)
+        user_type.reload()
+        user_type.role = "Translator"
+        user_type.flags.ignore_mandatory = True
+        user_type.flags.ignore_links = True
+
+        self.assertRaises(frappe.ValidationError, user_type.save)
+        self.assertEqual(get_role_row(FIRST).role, "System Manager")
+
     def test_role_rows_of_two_system_managers_can_be_changed(self):
         make_system_manager(SECOND)
         row = get_role_row(FIRST)
@@ -134,6 +152,19 @@ class TestLockoutGuard(IntegrationTestCase):
         user.append("role_profiles", {"role_profile": profile.name})
 
         self.assertRaises(frappe.ValidationError, user.save)
+
+    def test_last_system_manager_cannot_lose_the_role_while_logged_in(self):
+        # Frappe commits when it ends the sessions of a user who loses access to the desk.
+        frappe.db.sql(
+            "insert into `tabSessions` (sid, user, sessiondata, lastupdate, status) values ('guard-test', %s, '{}', now(), 'Active')",
+            FIRST,
+        )
+        user = frappe.get_doc("User", FIRST)
+        user.set("roles", [])
+
+        with patch.object(frappe.db, "commit") as commit:
+            self.assertRaises(frappe.ValidationError, user.save)
+        commit.assert_not_called()
 
     def test_last_system_manager_cannot_be_deleted(self):
         self.assertRaises(
@@ -181,6 +212,7 @@ class TestLockoutGuard(IntegrationTestCase):
                 "select 1 from tabSingles where field='block_administrator_login'"
             )
         )
+        self.assertFalse(frappe.db.get_default("block_administrator_login"))
 
     def test_migrate_turns_the_block_off_when_no_system_manager_is_left(self):
         frappe.db.set_value("User", FIRST, "enabled", 0)

@@ -74,4 +74,6 @@ def before_uninstall():
             frappe.db.delete(
                 "Singles", {"doctype": doctype, "field": field["fieldname"]}
             )
+            # System Settings keeps a copy of each of its values here.
+            frappe.defaults.clear_default(field["fieldname"])
         frappe.clear_cache(doctype=doctype)

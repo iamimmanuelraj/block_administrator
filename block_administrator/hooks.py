@@ -147,6 +147,7 @@ doc_events = {
     },
     # Every doctype, because any table of roles can take a role from a user.
     "*": {
+        "before_validate": "block_administrator.validations.check_before_save",
         "validate": "block_administrator.validations.note_change",
         "on_update": "block_administrator.validations.require_system_manager",
     },
