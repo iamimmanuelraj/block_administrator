@@ -3,6 +3,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils.user import get_system_managers
 
 from block_administrator.auth import validate_login
+from block_administrator.permissions import has_app_permission
 from block_administrator.validations import validate_system_settings
 
 
@@ -71,6 +72,17 @@ class TestBlockAdministrator(IntegrationTestCase):
         doc.block_administrator_login = 1
 
         validate_system_settings(doc)
+
+    def test_apps_screen_shows_the_app_only_to_those_who_can_change_the_setting(self):
+        self.addCleanup(frappe.set_user, frappe.session.user)
+        for email, role, is_shown in (
+            ("tester.sm@example.com", "System Manager", True),
+            ("tester.no.sm@example.com", "Translator", False),
+        ):
+            frappe.set_user("Administrator")
+            self.make_user(email, [role])
+            frappe.set_user(email)
+            self.assertEqual(has_app_permission(), is_shown)
 
     def test_allows_disabling_always(self):
         doc = frappe.get_doc("System Settings")

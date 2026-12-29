@@ -1,4 +1,6 @@
-# Block Administrator 🛡️
+<img src="assets/logo.svg" alt="" width="96" height="96">
+
+# Block Administrator
 
 Stop the built-in `Administrator` account on your Frappe site from logging in, with one checkbox in System Settings.
 
@@ -7,14 +9,16 @@ Every Frappe site has an account named `Administrator`, and it can do everything
 ## Table of contents
 - [Features](#features)
 - [Requirements](#requirements)
-- [Installation](#installation)
+- [Install](#install)
 - [Usage](#usage)
 - [What is blocked](#what-is-blocked)
 - [Lockout protection](#lockout-protection)
+- [Update](#update)
+- [Uninstall](#uninstall)
+- [Frappe Cloud](#frappe-cloud)
 - [How it works](#how-it-works)
 - [Tests](#tests)
 - [Version support](#version-support)
-- [Uninstalling](#uninstalling)
 - [Credits](#credits)
 - [License](#license)
 
@@ -30,17 +34,33 @@ Every Frappe site has an account named `Administrator`, and it can do everything
 
 For Frappe 15, see [Version support](#version-support).
 
-## Installation
+## Install
 
-```bash
-bench get-app https://github.com/iamimmanuelraj/block_administrator --branch version-16
-bench --site your-site.com install-app block_administrator
-```
+On Frappe Cloud, follow [its own steps](#frappe-cloud). On your own server, run these in your bench folder:
+
+1. Get the app:
+   ```bash
+   bench get-app https://github.com/iamimmanuelraj/block_administrator --branch version-16
+   ```
+2. Install it on your site:
+   ```bash
+   bench --site your-site.com install-app block_administrator
+   ```
+3. On a production server, restart so that the running site loads it:
+   ```bash
+   bench restart
+   ```
+4. Check that it is there. The list should include `block_administrator`:
+   ```bash
+   bench --site your-site.com list-apps
+   ```
+
+Nothing is blocked yet. [Usage](#usage) shows how to turn the block on.
 
 ## Usage
 
 1. Make sure another enabled user has the **System Manager** role, and that they can log in.
-2. Open **System Settings** and go to the **Login** tab.
+2. Open **System Settings**, for example with the **Block Administrator** icon on the apps screen, and go to the **Login** tab.
 3. Tick **Block Administrator Login**, right below *Disable Username/Password Login*.
 4. Save.
 
@@ -86,6 +106,56 @@ If nobody can log in, turn the block off from the server:
 ```bash
 bench --site your-site.com execute frappe.db.set_single_value --args "['System Settings', 'block_administrator_login', 0]"
 ```
+
+## Update
+
+1. Get the newest version of the app:
+   ```bash
+   bench update --pull --apps block_administrator
+   ```
+2. Update your site:
+   ```bash
+   bench --site your-site.com migrate
+   ```
+3. On a production server, restart:
+   ```bash
+   bench restart
+   ```
+
+A plain `bench update` does all of this for every app at once. Your setting stays as it is.
+
+## Uninstall
+
+1. Remove the app from your site. Bench makes a backup first and asks you to confirm:
+   ```bash
+   bench --site your-site.com uninstall-app block_administrator
+   ```
+   This removes the setting, so `Administrator` can log in again.
+2. When no site on the bench uses the app any more, remove it from the bench too:
+   ```bash
+   bench remove-app block_administrator
+   ```
+3. On a production server, restart:
+   ```bash
+   bench restart
+   ```
+
+You can install the app again later. The block starts turned off. Frappe itself keeps its usual history, such as the version log and the list of patches that have run.
+
+## Frappe Cloud
+
+**Install on a public site:**
+1. Open the **Apps** tab on your site's dashboard.
+2. Click **Install App** and choose **Block Administrator**.
+
+**Install on a private bench group:**
+1. Open the **Apps** tab of the bench group, click **Add App** and choose **Block Administrator**.
+2. Click **Update Available**, select your site, then click **Deploy and Update**.
+3. When the update is done, open the **Apps** tab of the site, click **Install App** and choose the app.
+
+**Uninstall:** open the **Apps** tab of the site, click the three dots next to the app and choose **Uninstall**.
+
+These steps follow [Frappe Cloud's own guide](https://docs.frappe.io/cloud/installing-an-app).
 
 ## How it works
 
@@ -134,20 +204,10 @@ Run them on a test site, never on a live one.
 | Branch | Frappe | Status |
 |--------|--------|--------|
 | `version-16` | 16 | Current |
-| `develop` | 16 | Next release |
-| `version-15` | 15 | Legacy |
-
-The `version-15` branch works differently. It has no lockout protection, and it also stops sessions and API keys of `Administrator` that are already in use.
+| `version-15` | 15 | Current |
+| `develop` | 16 | Next release for Frappe 16 |
 
 **Moving from Frappe 15 to 16:** don't uninstall the app. Switch it to the `version-16` branch along with Frappe, then run `bench --site your-site.com migrate`. Your setting is carried over.
-
-## Uninstalling
-
-```bash
-bench --site your-site.com uninstall-app block_administrator
-```
-
-This removes the setting, and `Administrator` can log in again.
 
 ## Credits
 

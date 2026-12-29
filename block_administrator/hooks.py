@@ -12,16 +12,16 @@ app_license = "gpl-3.0"
 
 # required_apps = []
 
-# Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-# 	{
-# 		"name": "block_administrator",
-# 		"logo": "/assets/block_administrator/logo.png",
-# 		"title": "Block Administrator",
-# 		"route": "/block_administrator",
-# 		"has_permission": "block_administrator.api.permission.has_app_permission"
-# 	}
-# ]
+# Frappe's apps screen. The icon opens the form that holds the setting.
+add_to_apps_screen = [
+    {
+        "name": "block_administrator",
+        "logo": "/assets/block_administrator/logo.svg",
+        "title": "Block Administrator",
+        "route": "/desk/system-settings",
+        "has_permission": "block_administrator.permissions.has_app_permission",
+    }
+]
 
 # Includes in <head>
 # ------------------
