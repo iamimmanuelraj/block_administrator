@@ -149,6 +149,10 @@ doc_events = {
         "validate": "block_administrator.validations.validate_user",
         "on_trash": "block_administrator.validations.validate_user_deletion",
     },
+    "Has Role": {
+        "validate": "block_administrator.validations.validate_role_row",
+        "on_trash": "block_administrator.validations.validate_role_row_deletion",
+    },
 }
 
 # Scheduled Tasks

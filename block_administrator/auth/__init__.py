@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from frappe.auth import get_login_attempt_tracker
 from frappe.core.doctype.user.user import User
 
 
@@ -16,9 +17,22 @@ def reject_password_login(login_manager):
 
     user = User.find_by_credentials(user_name, "", validate_password=False)
     if user and user.name == "Administrator":
+        count_failed_attempt(user.name)
         message = blocked_message()
         frappe.msgprint(message)
         login_manager.fail(message, user=user.name)
+
+
+def count_failed_attempt(user_name):
+    """Apply Frappe's own limit on failed logins, which runs after `before_login`.
+
+    The tracker raises once the user or the address is locked, so nothing more is logged.
+    """
+    trackers = [
+        get_login_attempt_tracker(key) for key in (frappe.local.request_ip, user_name)
+    ]
+    for tracker in trackers:
+        tracker.add_failure_attempt()
 
 
 def validate_login(login_manager):

@@ -27,6 +27,35 @@ class TestLockoutGuard(IntegrationTestCase):
 
         self.assertRaises(frappe.ValidationError, user.save)
 
+    def test_last_system_manager_cannot_be_disabled_with_text(self):
+        # A REST request can send "0" for a checkbox.
+        user = frappe.get_doc("User", FIRST)
+        user.enabled = "0"
+
+        self.assertRaises(frappe.ValidationError, user.save)
+
+    def test_last_role_row_cannot_be_changed_on_its_own(self):
+        for change in ({"role": "Translator"}, {"parent": "Guest"}):
+            with self.subTest(change=change):
+                row = get_role_row(FIRST)
+                row.update(change)
+                self.assertRaises(frappe.ValidationError, row.save)
+
+    def test_last_role_row_cannot_be_deleted_on_its_own(self):
+        row = get_role_row(FIRST)
+
+        self.assertRaises(
+            frappe.ValidationError, frappe.delete_doc, "Has Role", row.name
+        )
+
+    def test_role_rows_of_two_system_managers_can_be_changed(self):
+        make_system_manager(SECOND)
+        row = get_role_row(FIRST)
+        row.role = "Translator"
+        row.save()
+
+        self.assertEqual(get_system_managers(only_name=True), [SECOND])
+
     def test_last_system_manager_cannot_lose_the_role(self):
         user = frappe.get_doc("User", FIRST)
         user.set("roles", [{"role": "Translator"}])
@@ -100,6 +129,13 @@ class TestLockoutGuard(IntegrationTestCase):
         self.assertTrue(
             frappe.get_meta("System Settings").has_field("block_administrator_login")
         )
+
+
+def get_role_row(user_name):
+    return frappe.get_doc(
+        "Has Role",
+        {"parenttype": "User", "parent": user_name, "role": "System Manager"},
+    )
 
 
 def remove_setting():

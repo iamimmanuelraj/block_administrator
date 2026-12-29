@@ -21,8 +21,8 @@ Every Frappe site has an account named `Administrator`, and it can do everything
 ## Features
 - **One checkbox:** the setting sits in System Settings, next to Frappe's own login options.
 - **Enforced on the server:** Frappe's own session hooks refuse the login. There is no client script and no monkey patching.
-- **Lockout protection:** while the block is on, one other enabled System Manager always has to remain.
-- **Logged:** each refused password login is kept in the Activity Log.
+- **Lockout protection:** while the block is on, Frappe can't save a change that leaves no other enabled System Manager.
+- **Logged and limited:** refused password logins are kept in the Activity Log and count towards Frappe's limit on failed logins.
 - **Clean uninstall:** the setting is removed with the app.
 
 ## Requirements
@@ -68,9 +68,14 @@ You can turn the block on only when another enabled user has the **System Manage
 Cannot block Administrator login as no other enabled user has the System Manager role. You would lose all admin access.
 ```
 
-While the block is on, the app also refuses to disable or delete the last of those users, or to take the role away from them. This covers Desk, the REST API and Role Profiles. Turning the block off is always allowed.
+While the block is on, the app also refuses to disable, delete or merge away the last of those users, or to take the role from them. This holds for every change that Frappe saves or deletes as a document: forms, bulk edits, Data Import, Role Profiles and the REST API. Turning the block off is always allowed.
 
-The app can't see two things: whether that user still knows their password, and changes made directly in the database. If nobody can log in, turn the block off from the server:
+It has two limits:
+
+- **Custom code:** SQL, `frappe.db.set_value`, `db_set` and flags such as `ignore_validate` skip Frappe's checks, this one included. Custom apps and Server Scripts can use them.
+- **Whether that user can log in:** the app doesn't know if they still have their password, or if an IP or hour restriction stops them.
+
+If nobody can log in, turn the block off from the server:
 
 ```bash
 bench --site your-site.com execute frappe.db.set_single_value --args "['System Settings', 'block_administrator_login', 0]"
@@ -95,6 +100,7 @@ flowchart TD
 | `on_login` | `auth.validate_login` | Refuses every other new session for `Administrator` |
 | `doc_events` → System Settings `validate` | `validations.validate_system_settings` | Needs another System Manager before the block can be turned on |
 | `doc_events` → User `validate`, `on_trash` | `validations.validate_user`, `validations.validate_user_deletion` | Keeps the last other System Manager while the block is on |
+| `doc_events` → Has Role `validate`, `on_trash` | `validations.validate_role_row`, `validations.validate_role_row_deletion` | The same, for a request that changes only the user's role row |
 | `after_install`, `after_migrate` | `install.after_install` | Creates the `block_administrator_login` Custom Field on System Settings |
 | `before_uninstall` | `install.before_uninstall` | Removes the Custom Field and its value |
 

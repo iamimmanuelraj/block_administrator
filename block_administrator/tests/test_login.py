@@ -1,5 +1,5 @@
 import frappe
-from frappe.auth import CookieManager, LoginManager
+from frappe.auth import CookieManager, LoginAttemptTracker, LoginManager
 from frappe.tests import IntegrationTestCase
 from frappe.utils import set_request
 from frappe.utils.password import update_password
@@ -16,10 +16,18 @@ class TestLogin(IntegrationTestCase):
             "select password from `__Auth` where doctype='User' and name='Administrator' and fieldname='password'"
         )
         update_password("Administrator", PASSWORD)
+        self.attempt_limit = frappe.db.get_single_value(
+            "System Settings", "allow_consecutive_login_attempts"
+        )
+        reset_attempts()
         set_block(1)
 
     def tearDown(self):
         set_block(0)
+        reset_attempts()
+        frappe.db.set_single_value(
+            "System Settings", "allow_consecutive_login_attempts", self.attempt_limit
+        )
         frappe.db.set_single_value("System Settings", "allow_login_using_user_name", 0)
         if self.password_row:
             frappe.db.sql(
@@ -57,6 +65,17 @@ class TestLogin(IntegrationTestCase):
 
         self.assertEqual(frappe.db.count("Activity Log", filters), before + 1)
 
+    def test_refused_logins_count_towards_the_limit(self):
+        frappe.db.set_single_value(
+            "System Settings", "allow_consecutive_login_attempts", 2
+        )
+        # Frappe locks after the limit is passed, so the third one still counts.
+        for _attempt in range(3):
+            self.assert_login_refused("Administrator", "wrong")
+
+        with self.assertRaises(frappe.SecurityException):
+            login("Administrator", "wrong")
+
     def test_other_login_methods_are_refused(self):
         # Email links, social login and `bench browse` all call `login_as`.
         start_request("/")
@@ -78,6 +97,11 @@ class TestLogin(IntegrationTestCase):
         with self.assertRaises(frappe.AuthenticationError):
             login(user_name, password)
         return frappe.local.response["message"]
+
+
+def reset_attempts():
+    for key in ("Administrator", "127.0.0.1"):
+        LoginAttemptTracker(key).add_success_attempt()
 
 
 def set_block(value):

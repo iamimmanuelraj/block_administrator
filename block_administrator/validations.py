@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils.user import get_system_managers
+from frappe.utils import cint
 
 from block_administrator.auth import is_block_enabled
 
@@ -8,13 +8,13 @@ from block_administrator.auth import is_block_enabled
 def validate_system_settings(doc, method=None):
     """Refuse to turn the block on when no other enabled System Manager exists."""
     # `get`, because the Custom Field is missing until the site is migrated.
-    if not doc.get("block_administrator_login"):
+    if not cint(doc.get("block_administrator_login")):
         return
 
     if not doc.has_value_changed("block_administrator_login"):
         return
 
-    if not lock_other_system_managers():
+    if not lock_system_managers():
         frappe.throw(
             _(
                 "Cannot block Administrator login as no other enabled user has the System Manager role. You would lose all admin access."
@@ -35,19 +35,41 @@ def validate_user(doc, method=None):
 
 def validate_user_deletion(doc, method=None):
     """Same rule as `validate_user`, for deleting the user or merging it into another."""
-    # Frappe disables the user before this runs, so read what is stored.
-    if doc.name in get_system_managers(only_name=True):
-        require_another_system_manager(doc.name)
+    require_another_system_manager(doc.name)
+
+
+def validate_role_row(doc, method=None):
+    """Same rule, for a request that changes the user's role row and not the user."""
+    before = doc.get_doc_before_save()
+    if before and is_system_manager_row(before) and not is_same_row(before, doc):
+        require_another_system_manager(before.parent)
+
+
+def validate_role_row_deletion(doc, method=None):
+    """Same rule, for a request that deletes the user's role row."""
+    if is_system_manager_row(doc):
+        require_another_system_manager(doc.parent)
 
 
 def is_system_manager(user):
-    return bool(user.enabled) and any(
+    # `cint`, because a request can send "0", which Frappe stores as 0.
+    return bool(cint(user.enabled)) and any(
         row.role == "System Manager" for row in user.roles
     )
 
 
+def is_system_manager_row(row):
+    return row.parenttype == "User" and row.role == "System Manager"
+
+
+def is_same_row(before, after):
+    fields = ("role", "parent", "parenttype", "parentfield")
+    return all(before.get(field) == after.get(field) for field in fields)
+
+
 def require_another_system_manager(user_name):
-    if is_block_enabled(for_update=True) and not lock_other_system_managers(user_name):
+    """Refuse the change when this user is the only enabled System Manager stored."""
+    if is_block_enabled(for_update=True) and lock_system_managers() == {user_name}:
         frappe.throw(
             _(
                 "{0} is the only enabled System Manager while Administrator login is blocked. Give another user the System Manager role, or turn off Block Administrator Login in System Settings first."
@@ -56,18 +78,19 @@ def require_another_system_manager(user_name):
         )
 
 
-def lock_other_system_managers(user_name=None):
-    """Return the other enabled System Managers, locked until this request commits.
+def lock_system_managers():
+    """Return the enabled System Managers other than Administrator, locked until commit.
 
     Without the lock, two of them disabled at the same moment each count on the other.
     """
-    return frappe.qb.get_query(
+    names = frappe.qb.get_query(
         "User",
         fields=["name"],
         filters={
             "enabled": 1,
-            "name": ["not in", [*frappe.STANDARD_USERS, user_name or ""]],
+            "name": ["not in", frappe.STANDARD_USERS],
             "roles.role": "System Manager",
         },
         for_update=True,
     ).run(pluck="name")
+    return set(names)
