@@ -6,6 +6,12 @@ Stop the built-in `Administrator` account on your Frappe site from logging in, w
 
 Every Frappe site has an account named `Administrator`, and it can do everything. Attackers know the name, so they only have to guess the password. This app takes that account off the login page and makes sure someone else can still manage the site.
 
+<p align="center">
+  <a href="https://youtu.be/oaEC4cS1rHs"><img src="assets/launch-video.jpg" width="720" alt="Watch the Block Administrator launch video (28 seconds)"></a>
+  <br>
+  More videos: <a href="https://youtu.be/QJxJx1J1BAA">a one-minute demo on Frappe 16 and 15</a> and <a href="https://youtube.com/shorts/Dz9lvsR9Dbc">a vertical teaser</a>
+</p>
+
 ## Table of contents
 - [Features](#features)
 - [Requirements](#requirements)
