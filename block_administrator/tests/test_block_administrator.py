@@ -1,4 +1,6 @@
 import frappe
+from frappe.apps import get_default_path
+from frappe.boot import get_app_data
 from frappe.tests import IntegrationTestCase
 from frappe.utils.user import get_system_managers
 
@@ -83,6 +85,15 @@ class TestBlockAdministrator(IntegrationTestCase):
             self.make_user(email, [role])
             frappe.set_user(email)
             self.assertEqual(has_app_permission(), is_shown)
+
+    def test_the_icon_does_not_change_where_a_login_leads(self):
+        self.addCleanup(frappe.set_user, frappe.session.user)
+        self.make_user("tester.sm@example.com", ["System Manager"])
+        frappe.set_user("tester.sm@example.com")
+
+        app = next(a for a in get_app_data() if a["app_name"] == "block_administrator")
+        self.assertEqual(app["app_route"], "/desk/system-settings")
+        self.assertNotIn("system-settings", get_default_path() or "")
 
     def test_allows_disabling_always(self):
         doc = frappe.get_doc("System Settings")
