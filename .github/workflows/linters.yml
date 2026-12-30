@@ -1,6 +1,10 @@
 name: Linters
 
 on:
+  push:
+    branches:
+      - develop
+      - version-16
   pull_request:
   workflow_dispatch:
 permissions:
@@ -26,11 +30,12 @@ jobs:
 
       - name: Get changed files
         id: file_changes
+        # Only a pull request has a base branch to compare with. Other runs check every file.
+        if: github.base_ref != ''
         run: |
           export DIFF=$(git diff --name-only origin/${{ github.base_ref }} ${{ github.sha }})
           echo "Diff between ${{ github.base_ref }} and ${{ github.sha }}"
           echo "files=$( echo "$DIFF" | xargs echo )" >> $GITHUB_OUTPUT
-
 
       - name: Cache pre-commit
         uses: actions/cache@v6
@@ -39,6 +44,14 @@ jobs:
           key: pre-commit-3|${{ hashFiles('.pre-commit-config.yaml') }}
 
       - name: Execute pre-commit
+        env:
+          FILES: ${{ steps.file_changes.outputs.files }}
+          # This hook stops local commits to develop. Here it would fail every run on develop itself.
+          SKIP: no-commit-to-branch
         run: |
           pip install pre-commit
-          pre-commit run --color=always --show-diff-on-failure --files ${{ steps.file_changes.outputs.files }}
+          if [ -n "$GITHUB_BASE_REF" ]; then
+            pre-commit run --color=always --show-diff-on-failure --files $FILES
+          else
+            pre-commit run --color=always --show-diff-on-failure --all-files
+          fi

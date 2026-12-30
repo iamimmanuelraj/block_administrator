@@ -1,5 +1,8 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+from frappe.utils.user import get_system_managers
+
+from block_administrator.auth import is_block_enabled
 
 # Anchor fields for placing the checkbox in the System Settings form, in order
 # of preference. `insert_after` is only a *placement hint* - the field itself
@@ -38,7 +41,7 @@ def get_custom_fields():
                 "fieldtype": "Check",
                 "insert_after": insert_after,
                 "default": 0,
-                "description": "When checked, the built-in Administrator account is blocked from logging in with an email and password.",
+                "description": "Stops the built-in Administrator account from starting a new session, by password or any other login method. Sessions that are already open and API keys keep working.",
             },
         ]
     }
@@ -46,3 +49,31 @@ def get_custom_fields():
 
 def after_install():
     create_custom_fields(get_custom_fields())
+    turn_off_unsafe_block()
+
+
+def turn_off_unsafe_block():
+    """Turn the block off when no other enabled System Manager is left.
+
+    The value outlives the field, so a field that comes back can bring an old block with it.
+    """
+    if is_block_enabled() and not get_system_managers(only_name=True):
+        frappe.db.set_single_value("System Settings", "block_administrator_login", 0)
+        print(
+            "Block Administrator Login was turned off, because no other enabled user is a System Manager."
+        )
+
+
+def before_uninstall():
+    """Remove the setting, so it can't stay ticked on a site where nothing enforces it."""
+    for doctype, fields in get_custom_fields().items():
+        for field in fields:
+            frappe.db.delete(
+                "Custom Field", {"dt": doctype, "fieldname": field["fieldname"]}
+            )
+            frappe.db.delete(
+                "Singles", {"doctype": doctype, "field": field["fieldname"]}
+            )
+            # System Settings keeps a copy of each of its values here.
+            frappe.defaults.clear_default(field["fieldname"])
+        frappe.clear_cache(doctype=doctype)

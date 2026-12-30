@@ -1,43 +1,36 @@
 import frappe
+from frappe.apps import get_default_path
+from frappe.boot import get_app_data
 from frappe.tests import IntegrationTestCase
+from frappe.utils.user import get_system_managers
 
 from block_administrator.auth import validate_login
+from block_administrator.permissions import has_app_permission
 from block_administrator.validations import validate_system_settings
 
 
 class TestBlockAdministrator(IntegrationTestCase):
     def setUp(self):
-        self.created_users = []
         super().setUp()
+        # Start with no other System Manager, whatever users the site has.
+        for user_name in get_system_managers(only_name=True):
+            frappe.db.set_value("User", user_name, "enabled", 0)
 
     def tearDown(self):
-        frappe.db.set_single_value("System Settings", "block_administrator_login", 0)
-        for email in self.created_users:
-            if frappe.db.exists("User", email):
-                frappe.delete_doc("User", email, force=True)
-        frappe.db.commit()
+        frappe.db.rollback()
+        frappe.clear_cache()
         super().tearDown()
 
-    def make_user(self, email, roles, enabled=True):
-        if frappe.db.exists("User", email):
-            frappe.delete_doc("User", email, force=True)
-            frappe.db.commit()
-
-        user = frappe.get_doc(
+    def make_user(self, email, roles):
+        frappe.get_doc(
             {
                 "doctype": "User",
                 "email": email,
                 "first_name": email.split("@")[0].replace(".", " ").title(),
                 "send_welcome_email": 0,
-                "user_type": "System User",
-                "enabled": enabled,
                 "roles": [{"role": role} for role in roles],
             }
-        )
-        user.insert(ignore_permissions=True)
-        self.created_users.append(email)
-        frappe.db.commit()
-        return email
+        ).insert(ignore_permissions=True)
 
     def test_blocks_administrator_login_when_enabled(self):
         frappe.db.set_single_value("System Settings", "block_administrator_login", 1)
@@ -81,6 +74,26 @@ class TestBlockAdministrator(IntegrationTestCase):
         doc.block_administrator_login = 1
 
         validate_system_settings(doc)
+
+    def test_apps_screen_shows_the_app_only_to_those_who_can_change_the_setting(self):
+        self.addCleanup(frappe.set_user, frappe.session.user)
+        for email, role, is_shown in (
+            ("tester.sm@example.com", "System Manager", True),
+            ("tester.no.sm@example.com", "Translator", False),
+        ):
+            frappe.set_user("Administrator")
+            self.make_user(email, [role])
+            frappe.set_user(email)
+            self.assertEqual(has_app_permission(), is_shown)
+
+    def test_the_icon_does_not_change_where_a_login_leads(self):
+        self.addCleanup(frappe.set_user, frappe.session.user)
+        self.make_user("tester.sm@example.com", ["System Manager"])
+        frappe.set_user("tester.sm@example.com")
+
+        app = next(a for a in get_app_data() if a["app_name"] == "block_administrator")
+        self.assertEqual(app["app_route"], "/desk/system-settings")
+        self.assertNotIn("system-settings", get_default_path() or "")
 
     def test_allows_disabling_always(self):
         doc = frappe.get_doc("System Settings")

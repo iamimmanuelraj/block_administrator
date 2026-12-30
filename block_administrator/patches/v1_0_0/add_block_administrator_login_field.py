@@ -34,3 +34,7 @@ def execute():
     # delete: Module Def's on_trash tries to update modules.txt, which no
     # longer exists. No-op on fresh installs (no Module Def is created).
     frappe.db.delete("Module Def", {"name": "Block Administrator"})
+
+    # 4. Drop the old doctype's values, which Frappe leaves behind. Without this, a
+    # second run of this patch would turn the block back on after it was turned off.
+    frappe.db.delete("Singles", {"doctype": "Block Administrator"})
