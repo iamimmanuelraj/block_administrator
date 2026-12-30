@@ -1,8 +1,11 @@
 import frappe
+from frappe.apps import get_default_path
+from frappe.boot import get_app_data
 from frappe.tests import IntegrationTestCase
 from frappe.utils.user import get_system_managers
 
 from block_administrator.auth import validate_login
+from block_administrator.permissions import has_app_permission
 from block_administrator.validations import validate_system_settings
 
 
@@ -71,6 +74,26 @@ class TestBlockAdministrator(IntegrationTestCase):
         doc.block_administrator_login = 1
 
         validate_system_settings(doc)
+
+    def test_apps_screen_shows_the_app_only_to_those_who_can_change_the_setting(self):
+        self.addCleanup(frappe.set_user, frappe.session.user)
+        for email, role, is_shown in (
+            ("tester.sm@example.com", "System Manager", True),
+            ("tester.no.sm@example.com", "Translator", False),
+        ):
+            frappe.set_user("Administrator")
+            self.make_user(email, [role])
+            frappe.set_user(email)
+            self.assertEqual(has_app_permission(), is_shown)
+
+    def test_the_icon_does_not_change_where_a_login_leads(self):
+        self.addCleanup(frappe.set_user, frappe.session.user)
+        self.make_user("tester.sm@example.com", ["System Manager"])
+        frappe.set_user("tester.sm@example.com")
+
+        app = next(a for a in get_app_data() if a["app_name"] == "block_administrator")
+        self.assertEqual(app["app_route"], "/desk/system-settings")
+        self.assertNotIn("system-settings", get_default_path() or "")
 
     def test_allows_disabling_always(self):
         doc = frappe.get_doc("System Settings")

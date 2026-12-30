@@ -7,7 +7,8 @@ These versions of Block Administrator get security updates:
 | Version | Branch       | Frappe | Supported |
 | ------- | ------------ | ------ | --------- |
 | 16.x    | `version-16` | 16     | Yes       |
-| 0.x     | `version-15` | 15     | Legacy    |
+| 15.x    | `version-15` | 15     | Yes       |
+| 0.x     | `version-15` | 15     | No        |
 
 The [README](README.md#what-is-blocked) lists what the app blocks and what it does not. API keys and sessions that were already open are outside its scope.
 

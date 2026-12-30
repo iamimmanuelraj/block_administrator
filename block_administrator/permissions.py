@@ -1,3 +1,5 @@
+import frappe
+
 from block_administrator.validations import (
     had_system_manager_role,
     refuse_if_nobody_stays,
@@ -15,3 +17,8 @@ def check_user_permission(doc, ptype=None, user=None, debug=False):
         refuse_if_nobody_stays({doc.name})
     # Frappe 16 takes anything but True as a refusal.
     return True
+
+
+def has_app_permission():
+    """Show the app on the apps screen only to users who can change its setting."""
+    return bool(frappe.has_permission("System Settings", "write"))
