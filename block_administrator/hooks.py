@@ -1,7 +1,9 @@
 app_name = "block_administrator"
 app_title = "Block Administrator"
 app_publisher = "Immanuel Raj"
-app_description = "App to block login of frappe administrator account when email-pass login method is enabled"
+app_description = (
+    "Block the built-in Administrator account from logging in to your Frappe site"
+)
 app_email = "iamimmanuelraj@gmail.com"
 app_license = "gpl-3.0"
 
@@ -10,16 +12,18 @@ app_license = "gpl-3.0"
 
 # required_apps = []
 
-# Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-# 	{
-# 		"name": "block_administrator",
-# 		"logo": "/assets/block_administrator/logo.png",
-# 		"title": "Block Administrator",
-# 		"route": "/block_administrator",
-# 		"has_permission": "block_administrator.api.permission.has_app_permission"
-# 	}
-# ]
+# Frappe's apps screen. The icon opens the form that holds the setting.
+# It has no route of its own, because Frappe also takes people to that route after some
+# logins when this is the only app with an icon. `app_home` only says where the icon leads.
+app_home = "/desk/system-settings"
+add_to_apps_screen = [
+    {
+        "name": "block_administrator",
+        "logo": "/assets/block_administrator/logo.svg",
+        "title": "Block Administrator",
+        "has_permission": "block_administrator.permissions.has_app_permission",
+    }
+]
 
 # Includes in <head>
 # ------------------
@@ -84,10 +88,13 @@ app_license = "gpl-3.0"
 # before_install = "block_administrator.install.before_install"
 after_install = "block_administrator.install.after_install"
 
+# Puts the setting back, keeps its text current, and turns off an unsafe block.
+after_migrate = "block_administrator.install.after_install"
+
 # Uninstallation
 # ------------
 
-# before_uninstall = "block_administrator.uninstall.before_uninstall"
+before_uninstall = "block_administrator.install.before_uninstall"
 # after_uninstall = "block_administrator.uninstall.after_uninstall"
 
 # Integration Setup
@@ -120,9 +127,9 @@ after_install = "block_administrator.install.after_install"
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
 #
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+has_permission = {
+    "User": "block_administrator.permissions.check_user_permission",
+}
 
 # DocType Class
 # ---------------
@@ -139,6 +146,26 @@ after_install = "block_administrator.install.after_install"
 doc_events = {
     "System Settings": {
         "validate": "block_administrator.validations.validate_system_settings",
+    },
+    # Every doctype, because any table of roles can take a role from a user.
+    "*": {
+        "before_validate": "block_administrator.validations.check_disabling",
+        "validate": "block_administrator.validations.note_change",
+        "on_update": "block_administrator.validations.require_system_manager",
+        # The same for a submitted document, which runs other events.
+        "before_update_after_submit": "block_administrator.validations.note_change",
+        "on_update_after_submit": "block_administrator.validations.require_system_manager",
+        "before_cancel": "block_administrator.validations.note_change",
+        "on_cancel": "block_administrator.validations.require_system_manager",
+    },
+    "User": {
+        "before_rename": "block_administrator.validations.check_merge",
+        "on_trash": "block_administrator.validations.note_deletion",
+        "after_delete": "block_administrator.validations.require_system_manager",
+    },
+    "Has Role": {
+        "on_trash": "block_administrator.validations.note_deletion",
+        "after_delete": "block_administrator.validations.require_system_manager",
     },
 }
 
@@ -228,8 +255,11 @@ doc_events = {
 # Authentication and authorization
 # --------------------------------
 
-# Runs on every login after credentials are verified but before the session is
-# created, so a blocked login fails cleanly without leaving a session behind.
+# Runs at the start of a password login, before the password is checked.
+before_login = "block_administrator.auth.reject_password_login"
+
+# Runs for every login method before the session is created, so a blocked login
+# fails cleanly without leaving a session behind.
 on_login = "block_administrator.auth.validate_login"
 
 # Automatically update python controller files with type annotations for this app.
