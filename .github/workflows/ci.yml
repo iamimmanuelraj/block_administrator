@@ -9,6 +9,7 @@ on:
       - develop
       - version-16
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
