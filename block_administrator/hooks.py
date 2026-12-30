@@ -1,7 +1,9 @@
 app_name = "block_administrator"
 app_title = "Block Administrator"
 app_publisher = "Immanuel Raj"
-app_description = "App to block login of frappe administrator account when email-pass login method is enabled"
+app_description = (
+    "Block the built-in Administrator account from logging in to your Frappe site"
+)
 app_email = "iamimmanuelraj@gmail.com"
 app_license = "gpl-3.0"
 
@@ -43,7 +45,6 @@ app_license = "gpl-3.0"
 # page_js = {"page" : "public/js/file.js"}
 
 # include js in doctype views
-doctype_js = {"System Settings": "public/js/system_settings.js"}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -83,12 +84,15 @@ doctype_js = {"System Settings": "public/js/system_settings.js"}
 # ------------
 
 # before_install = "block_administrator.install.before_install"
-# after_install = "block_administrator.install.after_install"
+after_install = "block_administrator.install.after_install"
+
+# Puts the setting back, keeps its text current, and turns off an unsafe block.
+after_migrate = "block_administrator.install.after_install"
 
 # Uninstallation
 # ------------
 
-# before_uninstall = "block_administrator.uninstall.before_uninstall"
+before_uninstall = "block_administrator.install.before_uninstall"
 # after_uninstall = "block_administrator.uninstall.after_uninstall"
 
 # Integration Setup
@@ -121,9 +125,9 @@ doctype_js = {"System Settings": "public/js/system_settings.js"}
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
 #
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+has_permission = {
+    "User": "block_administrator.permissions.check_user_permission",
+}
 
 # DocType Class
 # ---------------
@@ -137,13 +141,31 @@ doctype_js = {"System Settings": "public/js/system_settings.js"}
 # ---------------
 # Hook on document methods and events
 
-# doc_events = {
-# 	"*": {
-# 		"on_update": "method",
-# 		"on_cancel": "method",
-# 		"on_trash": "method"
-# 	}
-# }
+doc_events = {
+    "System Settings": {
+        "validate": "block_administrator.validations.validate_system_settings",
+    },
+    # Every doctype, because any table of roles can take a role from a user.
+    "*": {
+        "before_validate": "block_administrator.validations.check_disabling",
+        "validate": "block_administrator.validations.note_change",
+        "on_update": "block_administrator.validations.require_system_manager",
+        # The same for a submitted document, which runs other events.
+        "before_update_after_submit": "block_administrator.validations.note_change",
+        "on_update_after_submit": "block_administrator.validations.require_system_manager",
+        "before_cancel": "block_administrator.validations.note_change",
+        "on_cancel": "block_administrator.validations.require_system_manager",
+    },
+    "User": {
+        "before_rename": "block_administrator.validations.check_merge",
+        "on_trash": "block_administrator.validations.note_deletion",
+        "after_delete": "block_administrator.validations.require_system_manager",
+    },
+    "Has Role": {
+        "on_trash": "block_administrator.validations.note_deletion",
+        "after_delete": "block_administrator.validations.require_system_manager",
+    },
+}
 
 # Scheduled Tasks
 # ---------------
@@ -196,7 +218,8 @@ doctype_js = {"System Settings": "public/js/system_settings.js"}
 
 # Request Events
 # ----------------
-# before_request = ["block_administrator.utils.before_request"]
+# Refuses the two-factor prompt, which Frappe sends before `on_login`.
+before_request = ["block_administrator.auth.refuse_two_factor_prompt"]
 # after_request = ["block_administrator.utils.after_request"]
 
 # Job Events
@@ -231,7 +254,9 @@ doctype_js = {"System Settings": "public/js/system_settings.js"}
 # Authentication and authorization
 # --------------------------------
 
-auth_hooks = ["block_administrator.auth.validate"]
+# Runs for every login method before the session is created, so a blocked login
+# fails cleanly without leaving a session behind.
+on_login = "block_administrator.auth.validate_login"
 
 # Automatically update python controller files with type annotations for this app.
 # export_python_type_annotations = True

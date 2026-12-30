@@ -1,53 +1,38 @@
-# Contributing to My Frappe App
+# Contributing to Block Administrator
 
-Thank you for considering contributing to my Frappe application! This document provides guidelines and instructions for contributing to this project.
+Thank you for considering a contribution. This document explains how to set up the app, test a change and open a pull request.
 
 ## Setting Up Development Environment
 
 ### Prerequisites
-- Python 3.7+
-- Node.js 14+
-- MariaDB/MySQL
-- Git
-- Frappe Bench
+- Python 3.14
+- Node.js 24
+- MariaDB 10.6 or later
+- Redis
+- [Frappe Bench](https://github.com/frappe/bench)
 
-### Local Setup
-1. Fork the repository
-2. Clone your fork: 
+### Local setup
+1. Fork the repository.
+2. Create a bench with Frappe 15:
    ```
-   git clone https://github.com/your-username/block_administrator.git
-   ```
-3. Add upstream remote:
-   ```
-   git remote add upstream https://github.com/iamimmanuelraj/block_administrator.git
-   ```
-4. Create a new bench:
-   ```
-   bench init frappe-bench
+   bench init --frappe-branch version-15 frappe-bench
    cd frappe-bench
    ```
-5. Get the app:
+3. Get the app from your fork:
    ```
-   bench get-app block_administrator https://github.com/your-username/block_administrator.git
+   bench get-app https://github.com/your-username/block_administrator.git --branch version-15
    ```
-6. Install the app:
+4. Create a test site and install the app:
    ```
-   bench --site site_name install-app block_administrator
+   bench new-site test-site.localhost
+   bench --site test-site.localhost install-app block_administrator
    ```
 
 ## Coding Guidelines
 
-### Code Style
-- Follow PEP 8 for Python code
-- Use 4 spaces for indentation (no tabs)
-- Use meaningful variable and function names
-- Include docstrings for all functions, classes, and modules
-
-### JavaScript
-- Follow ESLint guidelines
-- Use semicolons
-- Use const/let instead of var
-- Use clear and descriptive variable names
+- Use Frappe's own hooks and functions. Do not monkey patch the framework.
+- Run `pre-commit run --all-files` before you push. It formats the code with Ruff and runs Frappe's Semgrep rules.
+- Give each public function a docstring that says why it is there.
 
 ## Pull Request Process
 
@@ -72,9 +57,9 @@ Thank you for considering contributing to my Frappe application! This document p
 ## Testing
 
 Before submitting your PR, ensure:
-1. All tests pass: `bench run-tests --app block_administrator`
-2. For new features, add appropriate tests
-3. For bug fixes, add tests that demonstrate the fix
+1. All tests pass: `bench --site test-site.localhost run-tests --app block_administrator`. Allow tests on that site first with `bench --site test-site.localhost set-config allow_tests true`.
+2. New features have tests.
+3. Bug fixes have a test that fails without the fix.
 
 ## Documentation
 
