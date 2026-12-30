@@ -1,6 +1,9 @@
 name: Vulnerable Dependency Check
 
 on:
+  push:
+    branches:
+      - version-15
   pull_request:
   workflow_dispatch:
 

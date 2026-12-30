@@ -206,7 +206,7 @@ Run them on a test site, never on a live one.
 | `version-15` | 15 | Current |
 | `develop` | 16 | Next release for Frappe 16 |
 
-**Moving from version 0.0.1 of this app:** [update](#update) as usual. If bench says that the app has local changes, delete the file that the old version left behind with `rm apps/block_administrator/yarn.lock` and try again. Your setting is carried over. Two things change:
+**Moving from version 0.0.1 of this app** (also released as 0.0.2 and 15.0.0)**:** [update](#update) as usual. If bench says that the app has local changes, delete the file that the old version left behind with `rm apps/block_administrator/yarn.lock` and try again. Your setting is carried over. Two things change:
 
 - API keys of `Administrator` and sessions that were already open keep working while the block is on. Version 0.0.1 stopped those too.
 - The block can no longer leave the site without a System Manager.
